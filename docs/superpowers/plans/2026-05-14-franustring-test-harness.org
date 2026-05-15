@@ -1,0 +1,964 @@
+#+TITLE: Franustring Test Harness Implementation Plan
+#+DATE: 2026-05-14
+
+#+begin_quote
+*For agentic workers:* REQUIRED SUB-SKILL: Use
+superpowers:subagent-driven-development (recommended) or
+superpowers:executing-plans to implement this plan task-by-task.
+Steps use checkbox (~- [ ]~) syntax for tracking.
+#+end_quote
+
+*Goal:* Build a Python 3 test harness ~harness.py~ that validates
+whether an arbitrary command correctly generates franustrings, per
+the spec at ~docs/superpowers/specs/2026-05-14-franustring-test-harness-design.org~.
+
+*Architecture:* Single-file Python 3 script using only the standard
+library. Three internal helpers (~reference~, ~validate~, ~run_case~)
+plus a ~main~ entry point. Tests live in ~test_harness.py~ using
+~unittest~ from the standard library; subprocess interactions are
+tested by invoking small ~python3 -c~ one-liners.
+
+*Tech Stack:* Python 3 (CPython, accessed as ~python3~), stdlib only:
+~subprocess~, ~sys~, ~unittest~.
+
+*Reference spec:* ~docs/superpowers/specs/2026-05-14-franustring-test-harness-design.org~
+
+*Convention reminders for the implementer:*
+- This repo uses Org Mode files (~.org~), not Markdown.
+- Do not use shell heredocs. For multi-line content, use a text
+  editor or your IDE's file-create tool. For git commits with long
+  messages, write the message to a temp file in the project and use
+  ~git commit -F <file>~.
+- After every task: stage exact files by name (no ~git add .~),
+  commit with a one-line message, and verify ~git status~ is clean.
+
+* File Structure
+
+| File              | Created in | Purpose                                                       |
+|-------------------+------------+---------------------------------------------------------------|
+| ~harness.py~      | Task 1     | The test harness. Contains ~reference~, ~validate~,           |
+|                   |            | ~run_case~, ~main~. Executable via ~./harness.py~ or          |
+|                   |            | ~python3 harness.py~.                                         |
+| ~test_harness.py~ | Task 1     | Unit + integration tests for the harness, using ~unittest~.   |
+
+~franustring.py~ is *not modified* by this work. It is used in Task 7
+as a subject-under-test to demonstrate end-to-end correctness.
+
+* Task 1: ~reference(n)~ — pure franustring generator
+
+The ~reference~ function is the harness's internal franustring
+generator, used only to render the ~expected:~ line on failure. It
+implements the spec directly.
+
+*Files:*
+- Create: ~harness.py~
+- Create: ~test_harness.py~
+
+** Steps
+
+- [ ] *Step 1.1: Create ~test_harness.py~ with failing tests for ~reference~*
+
+Create ~test_harness.py~ with this content:
+
+#+begin_src python
+import unittest
+
+from harness import reference
+
+
+class ReferenceTests(unittest.TestCase):
+    def test_empty(self):
+        self.assertEqual(reference(0), "")
+
+    def test_single_digit(self):
+        self.assertEqual(reference(1), "1")
+
+    def test_up_to_eight(self):
+        self.assertEqual(reference(8), "12345678")
+
+    def test_position_nine_is_open_paren(self):
+        # The marker for milestone 10 begins at position 9, so the
+        # digit 9 never appears.
+        self.assertEqual(reference(9), "12345678(")
+
+    def test_marker_partial(self):
+        self.assertEqual(reference(10), "12345678(1")
+        self.assertEqual(reference(11), "12345678(10")
+
+    def test_marker_complete(self):
+        self.assertEqual(reference(12), "12345678(10)")
+
+    def test_after_first_marker(self):
+        self.assertEqual(reference(13), "12345678(10)3")
+        self.assertEqual(reference(16), "12345678(10)3456")
+
+    def test_two_markers(self):
+        self.assertEqual(reference(23), "12345678(10)345678(20)3")
+
+    def test_three_digit_marker(self):
+        # Marker for milestone 100 is "(100)" — 5 chars starting at
+        # position 99. So reference(99) ends with "(" only.
+        out = reference(99)
+        self.assertEqual(len(out), 99)
+        self.assertTrue(out.endswith("(90)345678("),
+                        f"unexpected tail: {out[-20:]!r}")
+
+    def test_full_three_digit_marker(self):
+        out = reference(103)
+        self.assertEqual(len(out), 103)
+        self.assertTrue(out.endswith("(100)"),
+                        f"unexpected tail: {out[-10:]!r}")
+
+
+if __name__ == "__main__":
+    unittest.main()
+#+end_src
+
+- [ ] *Step 1.2: Run tests to verify they fail (no ~harness~ module yet)*
+
+Run: ~python3 -m unittest test_harness -v~
+
+Expected: error ~ModuleNotFoundError: No module named 'harness'~ (or
+similar). All tests fail to even collect.
+
+- [ ] *Step 1.3: Create ~harness.py~ with minimal ~reference~*
+
+Create ~harness.py~ with this content:
+
+#+begin_src python
+#!/usr/bin/env python3
+"""Test harness for franustring implementations.
+
+Given a command that takes an integer N and prints the franustring of
+length N to stdout, validates the output against the franustring spec
+across a battery of N values.
+"""
+
+from __future__ import annotations
+
+
+def reference(n: int) -> str:
+    """Return the spec-correct franustring of length n.
+
+    Used only to render the expected: line on failure. The
+    authoritative correctness check is validate().
+    """
+    if n < 0:
+        raise ValueError(f"n must be non-negative, got {n}")
+    chars: list[str] = []
+    p = 1
+    while p <= n:
+        if (p + 1) % 10 == 0:
+            # Milestone marker begins at p (= N - 1 for milestone N = p + 1).
+            marker = f"({p + 1})"
+            for c in marker:
+                if p > n:
+                    break
+                chars.append(c)
+                p += 1
+        else:
+            chars.append(str(p % 10))
+            p += 1
+    return "".join(chars)
+#+end_src
+
+Make it executable:
+
+#+begin_src sh
+chmod +x harness.py
+#+end_src
+
+- [ ] *Step 1.4: Run tests to verify they pass*
+
+Run: ~python3 -m unittest test_harness -v~
+
+Expected: all 9 tests in ~ReferenceTests~ pass. Output ends with
+~OK~.
+
+- [ ] *Step 1.5: Commit*
+
+#+begin_src sh
+git add harness.py test_harness.py
+git commit -m "Add reference franustring generator in harness.py"
+#+end_src
+
+* Task 2: ~validate(output, n)~ — structural validator
+
+~validate~ is the authoritative correctness check. It returns ~None~
+on success or a short string describing why ~output~ is not a valid
+franustring of length ~n~. It must work *independently* of
+~reference~ — i.e., it walks the string applying the spec rules
+directly.
+
+*Files:*
+- Modify: ~harness.py~ (add ~validate~)
+- Modify: ~test_harness.py~ (add ~ValidateTests~)
+
+** Steps
+
+- [ ] *Step 2.1: Add failing tests for ~validate~*
+
+Append to ~test_harness.py~ (before ~if __name__ == "__main__":~):
+
+#+begin_src python
+from harness import validate
+
+
+class ValidateTests(unittest.TestCase):
+    def test_empty_ok(self):
+        self.assertIsNone(validate("", 0))
+
+    def test_simple_ok(self):
+        self.assertIsNone(validate("12345678", 8))
+        self.assertIsNone(validate("12345678(10)3456", 16))
+        self.assertIsNone(validate("12345678(10)345678(20)3", 23))
+
+    def test_truncated_marker_ok(self):
+        self.assertIsNone(validate("12345678(", 9))
+        self.assertIsNone(validate("12345678(1", 10))
+        self.assertIsNone(validate("12345678(10", 11))
+
+    def test_length_mismatch(self):
+        reason = validate("123", 5)
+        self.assertIsNotNone(reason)
+        self.assertIn("length", reason)
+
+    def test_wrong_digit(self):
+        # Position 4 should be "4", not "9".
+        reason = validate("1239", 4)
+        self.assertIsNotNone(reason)
+        self.assertIn("position 4", reason)
+
+    def test_missing_open_paren(self):
+        # Position 9 should be "(", not "9".
+        reason = validate("123456789", 9)
+        self.assertIsNotNone(reason)
+        self.assertIn("position 9", reason)
+
+    def test_wrong_marker_digit(self):
+        # Position 10 should be "1" (digit of milestone 10), not "9".
+        reason = validate("12345678(9", 10)
+        self.assertIsNotNone(reason)
+        self.assertIn("position 10", reason)
+
+    def test_missing_close_paren(self):
+        # Position 12 should be ")", not "X".
+        reason = validate("12345678(10X", 12)
+        self.assertIsNotNone(reason)
+        self.assertIn("position 12", reason)
+
+    def test_digit_after_marker(self):
+        # Position 13 should be "3", not "9".
+        reason = validate("12345678(10)9", 13)
+        self.assertIsNotNone(reason)
+        self.assertIn("position 13", reason)
+#+end_src
+
+- [ ] *Step 2.2: Run tests to verify they fail*
+
+Run: ~python3 -m unittest test_harness -v~
+
+Expected: 9 new tests fail with ~ImportError~ on ~validate~.
+
+- [ ] *Step 2.3: Implement ~validate~*
+
+Append to ~harness.py~:
+
+#+begin_src python
+def validate(output: str, n: int) -> str | None:
+    """Return None if output is the franustring of length n, else a reason.
+
+    Walks output left-to-right tracking the 1-indexed position p of
+    the next expected character. At each step decides whether p is
+    inside a milestone marker or at a normal digit position, and
+    compares the actual character against the expected one.
+    """
+    if len(output) != n:
+        return f"length mismatch: expected {n}, got {len(output)}"
+
+    p = 1
+    i = 0
+    while i < n:
+        if (p + 1) % 10 == 0:
+            # Marker for milestone N = p + 1 starts here.
+            marker = f"({p + 1})"
+            for c in marker:
+                if i >= n:
+                    return None  # truncated marker; rest of spec satisfied
+                if output[i] != c:
+                    return (f"position {p}: expected {c!r}, "
+                            f"got {output[i]!r} (inside marker {marker!r})")
+                i += 1
+                p += 1
+        else:
+            expected = str(p % 10)
+            if output[i] != expected:
+                return (f"position {p}: expected {expected!r}, "
+                        f"got {output[i]!r}")
+            i += 1
+            p += 1
+    return None
+#+end_src
+
+- [ ] *Step 2.4: Run tests to verify they pass*
+
+Run: ~python3 -m unittest test_harness -v~
+
+Expected: all 18 tests pass (9 reference + 9 validate).
+
+- [ ] *Step 2.5: Cross-check ~validate~ accepts every ~reference(n)~*
+
+Add this test class to ~test_harness.py~ (before the
+~if __name__ == "__main__":~ block):
+
+#+begin_src python
+class ValidateAcceptsReferenceTests(unittest.TestCase):
+    def test_sweep_0_to_250(self):
+        for n in range(251):
+            with self.subTest(n=n):
+                self.assertIsNone(validate(reference(n), n))
+#+end_src
+
+Run: ~python3 -m unittest test_harness -v~
+
+Expected: passes. This proves ~validate~ and ~reference~ agree on
+every ~n~ from 0 to 250 inclusive — a sanity check against off-by-one
+errors in either implementation.
+
+- [ ] *Step 2.6: Commit*
+
+#+begin_src sh
+git add harness.py test_harness.py
+git commit -m "Add validate() structural check for franustrings"
+#+end_src
+
+* Task 3: ~run_case(cmd, n)~ — subprocess runner
+
+~run_case~ invokes the subject-under-test command, captures stdout
+and stderr, and strips exactly one trailing newline from stdout.
+
+*Files:*
+- Modify: ~harness.py~ (add ~run_case~)
+- Modify: ~test_harness.py~ (add ~RunCaseTests~)
+
+** Steps
+
+- [ ] *Step 3.1: Add failing tests for ~run_case~*
+
+Append to ~test_harness.py~ (before the ~if __name__~ block):
+
+#+begin_src python
+from harness import run_case
+
+
+class RunCaseTests(unittest.TestCase):
+    def test_echo(self):
+        # A one-liner that prints whatever integer it received.
+        cmd = ["python3", "-c", "import sys; print(sys.argv[1])"]
+        stdout, exit_code, stderr = run_case(cmd, 42)
+        self.assertEqual(stdout, "42")
+        self.assertEqual(exit_code, 0)
+        self.assertEqual(stderr, "")
+
+    def test_strips_exactly_one_trailing_newline(self):
+        # Print "abc\n\n" — should strip exactly one newline.
+        cmd = ["python3", "-c", "import sys; sys.stdout.write('abc\\n\\n')"]
+        stdout, exit_code, stderr = run_case(cmd, 0)
+        self.assertEqual(stdout, "abc\n")
+        self.assertEqual(exit_code, 0)
+
+    def test_no_trailing_newline(self):
+        cmd = ["python3", "-c", "import sys; sys.stdout.write('abc')"]
+        stdout, exit_code, stderr = run_case(cmd, 0)
+        self.assertEqual(stdout, "abc")
+
+    def test_nonzero_exit_captured(self):
+        cmd = ["python3", "-c",
+               "import sys; sys.stderr.write('boom'); sys.exit(2)"]
+        stdout, exit_code, stderr = run_case(cmd, 0)
+        self.assertEqual(exit_code, 2)
+        self.assertEqual(stderr, "boom")
+#+end_src
+
+- [ ] *Step 3.2: Run tests to verify they fail*
+
+Run: ~python3 -m unittest test_harness -v~
+
+Expected: ~ImportError~ on ~run_case~.
+
+- [ ] *Step 3.3: Implement ~run_case~*
+
+Append to ~harness.py~ (and add ~import subprocess~ near the top, if
+not already present):
+
+#+begin_src python
+import subprocess
+
+
+def run_case(cmd: list[str], n: int) -> tuple[str, int, str]:
+    """Invoke `cmd + [str(n)]` and return (stdout, exit_code, stderr).
+
+    Stdin is closed. Stdout has exactly one trailing newline stripped
+    if present. Stderr is returned verbatim.
+    """
+    result = subprocess.run(
+        cmd + [str(n)],
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+    )
+    stdout = result.stdout
+    if stdout.endswith("\n"):
+        stdout = stdout[:-1]
+    return stdout, result.returncode, result.stderr
+#+end_src
+
+Place the ~import subprocess~ at the top of the file, alongside
+~from __future__ import annotations~.
+
+- [ ] *Step 3.4: Run tests to verify they pass*
+
+Run: ~python3 -m unittest test_harness -v~
+
+Expected: all tests pass (22 total now).
+
+- [ ] *Step 3.5: Commit*
+
+#+begin_src sh
+git add harness.py test_harness.py
+git commit -m "Add run_case() subprocess wrapper"
+#+end_src
+
+* Task 4: CLI parsing and case list
+
+This task wires up argv parsing and the deterministic case-list
+builder. No execution yet — just the two pure pieces ~parse_argv~ and
+~build_cases~.
+
+*Files:*
+- Modify: ~harness.py~
+- Modify: ~test_harness.py~
+
+** Steps
+
+- [ ] *Step 4.1: Add failing tests for ~parse_argv~ and ~build_cases~*
+
+Append to ~test_harness.py~:
+
+#+begin_src python
+from harness import parse_argv, build_cases, UsageError
+
+
+class ParseArgvTests(unittest.TestCase):
+    def test_simple(self):
+        # argv[0] is the script name, argv[1:] is the user input.
+        cmd = parse_argv(["harness.py", "--", "python3", "franustring.py"])
+        self.assertEqual(cmd, ["python3", "franustring.py"])
+
+    def test_single_command(self):
+        cmd = parse_argv(["harness.py", "--", "./franustring"])
+        self.assertEqual(cmd, ["./franustring"])
+
+    def test_no_double_dash_raises(self):
+        with self.assertRaises(UsageError):
+            parse_argv(["harness.py", "python3", "franustring.py"])
+
+    def test_nothing_after_double_dash_raises(self):
+        with self.assertRaises(UsageError):
+            parse_argv(["harness.py", "--"])
+
+    def test_no_args_raises(self):
+        with self.assertRaises(UsageError):
+            parse_argv(["harness.py"])
+
+
+class BuildCasesTests(unittest.TestCase):
+    def test_total_count(self):
+        cases = build_cases()
+        # Boundary list has 15 entries, 13 of which are in [0,200].
+        # Sweep is 0..200 inclusive (201). Unique total = 15 + 201 - 13 = 203.
+        self.assertEqual(len(cases), 203)
+
+    def test_unique(self):
+        cases = build_cases()
+        self.assertEqual(len(cases), len(set(cases)))
+
+    def test_boundary_runs_first(self):
+        cases = build_cases()
+        boundary = [0, 1, 2, 5, 9, 10, 11, 19, 20, 21,
+                    99, 100, 101, 999, 1000]
+        self.assertEqual(cases[: len(boundary)], boundary)
+
+    def test_sweep_follows_in_order(self):
+        cases = build_cases()
+        sweep_section = cases[15:]
+        # Sweep should be ascending and contain only values in [0,200]
+        # that are not already in the boundary list.
+        boundary_set = {0, 1, 2, 5, 9, 10, 11, 19, 20, 21, 99, 100, 101}
+        expected = [n for n in range(201) if n not in boundary_set]
+        self.assertEqual(sweep_section, expected)
+#+end_src
+
+- [ ] *Step 4.2: Run tests to verify they fail*
+
+Run: ~python3 -m unittest test_harness -v~
+
+Expected: ~ImportError~ on ~parse_argv~, ~build_cases~, ~UsageError~.
+
+- [ ] *Step 4.3: Implement ~parse_argv~, ~build_cases~, ~UsageError~*
+
+Append to ~harness.py~:
+
+#+begin_src python
+BOUNDARY_CASES: list[int] = [
+    0, 1, 2, 5, 9, 10, 11, 19, 20, 21,
+    99, 100, 101, 999, 1000,
+]
+SWEEP_MAX: int = 200
+
+
+class UsageError(Exception):
+    """Raised when argv does not match the expected harness CLI."""
+
+
+def parse_argv(argv: list[str]) -> list[str]:
+    """Return the command-and-args list following `--`.
+
+    argv is the full sys.argv (argv[0] is the script name).
+    Raises UsageError if `--` is missing or nothing follows it.
+    """
+    if "--" not in argv[1:]:
+        raise UsageError("missing '--' separator")
+    sep = argv.index("--", 1)
+    cmd = argv[sep + 1:]
+    if not cmd:
+        raise UsageError("no command after '--'")
+    return cmd
+
+
+def build_cases() -> list[int]:
+    """Return the deterministic list of n-values to test, no duplicates.
+
+    Boundary list first, then the 0..SWEEP_MAX sweep with any value
+    already in the boundary list filtered out.
+    """
+    boundary_set = set(BOUNDARY_CASES)
+    sweep = [n for n in range(SWEEP_MAX + 1) if n not in boundary_set]
+    return list(BOUNDARY_CASES) + sweep
+#+end_src
+
+- [ ] *Step 4.4: Run tests to verify they pass*
+
+Run: ~python3 -m unittest test_harness -v~
+
+Expected: all tests pass.
+
+- [ ] *Step 4.5: Commit*
+
+#+begin_src sh
+git add harness.py test_harness.py
+git commit -m "Add CLI parsing and deterministic case list"
+#+end_src
+
+* Task 5: ~main()~ — execution loop and success path
+
+Wire everything together: parse argv, build cases, loop, print
+success line. Failure output formatting is deferred to Task 6.
+
+*Files:*
+- Modify: ~harness.py~
+
+** Steps
+
+- [ ] *Step 5.1: Add a happy-path integration test*
+
+Append to ~test_harness.py~:
+
+#+begin_src python
+import io
+import contextlib
+
+from harness import main
+
+
+class MainHappyPathTests(unittest.TestCase):
+    def test_success_against_reference_oneliner(self):
+        # A one-liner that *is* a correct franustring generator,
+        # implemented inline using the same algorithm as franustring.py.
+        # This lets us test main() without depending on franustring.py.
+        generator = (
+            "import sys\n"
+            "n = int(sys.argv[1])\n"
+            "chars = []\n"
+            "p = 1\n"
+            "while p <= n:\n"
+            "    if (p + 1) % 10 == 0:\n"
+            "        for c in f'({p + 1})':\n"
+            "            if p > n: break\n"
+            "            chars.append(c)\n"
+            "            p += 1\n"
+            "    else:\n"
+            "        chars.append(str(p % 10))\n"
+            "        p += 1\n"
+            "print(''.join(chars))\n"
+        )
+        argv = ["harness.py", "--", "python3", "-c", generator]
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            exit_code = main(argv)
+        self.assertEqual(exit_code, 0)
+        self.assertIn("PASS", buf.getvalue())
+        self.assertIn("203 cases", buf.getvalue())
+
+    def test_usage_error_returns_2(self):
+        argv = ["harness.py"]
+        buf = io.StringIO()
+        with contextlib.redirect_stderr(buf):
+            exit_code = main(argv)
+        self.assertEqual(exit_code, 2)
+        self.assertIn("usage", buf.getvalue().lower())
+#+end_src
+
+- [ ] *Step 5.2: Run tests to verify they fail*
+
+Run: ~python3 -m unittest test_harness -v~
+
+Expected: ~ImportError~ on ~main~.
+
+- [ ] *Step 5.3: Implement ~main()~ — happy path only*
+
+Append to ~harness.py~:
+
+#+begin_src python
+import sys
+
+
+USAGE = "usage: harness.py -- <command> [args...]\n"
+
+
+def main(argv: list[str]) -> int:
+    """Run all cases against the command in argv. Return process exit code."""
+    try:
+        cmd = parse_argv(argv)
+    except UsageError as e:
+        sys.stderr.write(f"{USAGE}error: {e}\n")
+        return 2
+
+    cases = build_cases()
+    for n in cases:
+        stdout, exit_code, stderr = run_case(cmd, n)
+        reason = _check(stdout, exit_code, stderr, n)
+        if reason is not None:
+            # Failure formatting is added in Task 6. Placeholder: emit a
+            # minimal line and exit 1.
+            sys.stdout.write(f"FAIL n={n}: {reason}\n")
+            return 1
+
+    boundary_count = len(BOUNDARY_CASES)
+    sys.stdout.write(
+        f"PASS  {len(cases)} cases  "
+        f"(boundary: {boundary_count}, sweep: 0..{SWEEP_MAX})\n"
+    )
+    return 0
+
+
+def _check(stdout: str, exit_code: int, stderr: str,
+           n: int) -> str | None:
+    """Return None if the case passed, else a short reason. Internal."""
+    if exit_code != 0:
+        return f"exit {exit_code}"
+    return validate(stdout, n)
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))
+#+end_src
+
+Make sure ~import sys~ is at the top of the file (it may already be
+implicit from earlier; put it alongside ~import subprocess~ if not).
+
+- [ ] *Step 5.4: Run tests to verify they pass*
+
+Run: ~python3 -m unittest test_harness -v~
+
+Expected: all tests pass. Note: the inline generator one-liner test
+takes a few seconds because it spawns 203 ~python3~ subprocesses.
+
+- [ ] *Step 5.5: Commit*
+
+#+begin_src sh
+git add harness.py test_harness.py
+git commit -m "Add main() with happy path and usage handling"
+#+end_src
+
+* Task 6: Failure output formatting
+
+The harness now reports failures with a single line; the spec
+requires the four-branch ~expected~/~got~ format. This task replaces
+the placeholder with the real formatting.
+
+The four branches:
+1. Non-zero exit code: print ~expected:~ line and ~error:~ line.
+2. Length mismatch (with zero exit): print ~expected:~ (with length)
+   and ~got:~ (with length).
+3. Structural failure (length OK, but content wrong): print
+   ~reason:~, ~expected:~, ~got:~.
+4. (Implicit) Happy path is not a failure branch.
+
+*Files:*
+- Modify: ~harness.py~ (replace placeholder failure output)
+- Modify: ~test_harness.py~ (test all three branches)
+
+** Steps
+
+- [ ] *Step 6.1: Add failing tests for failure output*
+
+Append to ~test_harness.py~:
+
+#+begin_src python
+class MainFailureOutputTests(unittest.TestCase):
+    def _run(self, snippet: str) -> tuple[int, str, str]:
+        argv = ["harness.py", "--", "python3", "-c", snippet]
+        out_buf = io.StringIO()
+        err_buf = io.StringIO()
+        with contextlib.redirect_stdout(out_buf), \
+                contextlib.redirect_stderr(err_buf):
+            exit_code = main(argv)
+        return exit_code, out_buf.getvalue(), err_buf.getvalue()
+
+    def test_nonzero_exit_format(self):
+        # Always exits 1 on stderr.
+        snippet = ("import sys\n"
+                   "sys.stderr.write('boom')\n"
+                   "sys.exit(1)\n")
+        exit_code, stdout, _ = self._run(snippet)
+        self.assertEqual(exit_code, 1)
+        self.assertIn("n=0", stdout)
+        self.assertIn("expected: ''", stdout)
+        self.assertIn("error:", stdout)
+        self.assertIn("exit 1", stdout)
+        self.assertIn("boom", stdout)
+
+    def test_length_mismatch_format(self):
+        # Always prints "abc" regardless of n. Will fail at n=0
+        # (expected length 0, got 3).
+        snippet = "print('abc')\n"
+        exit_code, stdout, _ = self._run(snippet)
+        self.assertEqual(exit_code, 1)
+        self.assertIn("n=0", stdout)
+        self.assertIn("expected:", stdout)
+        self.assertIn("(length 0)", stdout)
+        self.assertIn("got:", stdout)
+        self.assertIn("(length 3)", stdout)
+
+    def test_structural_failure_format(self):
+        # Right length, wrong content: prints 'X' * n.
+        snippet = ("import sys\n"
+                   "n = int(sys.argv[1])\n"
+                   "print('X' * n)\n")
+        exit_code, stdout, _ = self._run(snippet)
+        self.assertEqual(exit_code, 1)
+        # n=0 passes (length 0 vs length 0, no structural check fires
+        # at all). First failure is n=1.
+        self.assertIn("n=1", stdout)
+        self.assertIn("reason:", stdout)
+        self.assertIn("position 1", stdout)
+        self.assertIn("expected: '1'", stdout)
+        self.assertIn("got:      'X'", stdout)
+#+end_src
+
+- [ ] *Step 6.2: Run tests to verify they fail*
+
+Run: ~python3 -m unittest test_harness.MainFailureOutputTests -v~
+
+Expected: all three tests fail (current placeholder prints ~FAIL n=~,
+not the required format).
+
+- [ ] *Step 6.3: Replace the placeholder failure output in ~main~*
+
+Edit ~harness.py~. Replace this block inside ~main~:
+
+#+begin_src python
+        if reason is not None:
+            # Failure formatting is added in Task 6. Placeholder: emit a
+            # minimal line and exit 1.
+            sys.stdout.write(f"FAIL n={n}: {reason}\n")
+            return 1
+#+end_src
+
+with:
+
+#+begin_src python
+        if reason is not None:
+            _print_failure(n, stdout, exit_code, stderr)
+            return 1
+#+end_src
+
+Then append the formatter function to ~harness.py~ (after ~_check~):
+
+#+begin_src python
+def _print_failure(n: int, stdout: str, exit_code: int,
+                   stderr: str) -> None:
+    """Print the diff for a single failed case. Branches per spec."""
+    expected = reference(n)
+    sys.stdout.write(f"n={n}\n")
+
+    if exit_code != 0:
+        sys.stdout.write(f"expected: {expected!r}\n")
+        # Collapse stderr to a single line for readability.
+        err_line = stderr.replace("\n", " ").strip()
+        sys.stdout.write(f"error:    exit {exit_code}, stderr: {err_line}\n")
+        return
+
+    if len(stdout) != n:
+        sys.stdout.write(
+            f"expected: {expected!r}  (length {len(expected)})\n"
+        )
+        sys.stdout.write(
+            f"got:      {stdout!r}  (length {len(stdout)})\n"
+        )
+        return
+
+    # Structural failure: length matches but content is wrong.
+    reason = validate(stdout, n)
+    sys.stdout.write(f"reason:   {reason}\n")
+    sys.stdout.write(f"expected: {expected!r}\n")
+    sys.stdout.write(f"got:      {stdout!r}\n")
+#+end_src
+
+Note: the tests above expect quoted-form ~'1'~ (single-quoted) because
+the formatter uses ~!r~. If you prefer un-quoted forms, update both
+the formatter and the test expectations together. Keep them
+consistent.
+
+- [ ] *Step 6.4: Run tests to verify they pass*
+
+Run: ~python3 -m unittest test_harness -v~
+
+Expected: all tests pass.
+
+- [ ] *Step 6.5: Commit*
+
+#+begin_src sh
+git add harness.py test_harness.py
+git commit -m "Format failure output per spec (three branches)"
+#+end_src
+
+* Task 7: End-to-end smoke test against ~franustring.py~
+
+Final test: invoke the harness against the existing
+~franustring.py~ from the command line, confirm it exits 0 and prints
+the success line. Then invoke it against a deliberately-broken
+inline command and confirm it exits 1.
+
+*Files:*
+- Modify: ~test_harness.py~
+
+** Steps
+
+- [ ] *Step 7.1: Add end-to-end tests*
+
+Append to ~test_harness.py~:
+
+#+begin_src python
+import os.path
+import subprocess as _sp
+
+
+class EndToEndTests(unittest.TestCase):
+    def test_harness_passes_against_franustring_py(self):
+        repo_root = os.path.dirname(os.path.abspath(__file__))
+        result = _sp.run(
+            ["python3", "harness.py", "--",
+             "python3", os.path.join(repo_root, "franustring.py")],
+            cwd=repo_root,
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(
+            result.returncode, 0,
+            msg=f"stdout={result.stdout!r} stderr={result.stderr!r}",
+        )
+        self.assertIn("PASS", result.stdout)
+        self.assertIn("203 cases", result.stdout)
+
+    def test_harness_fails_against_broken_impl(self):
+        repo_root = os.path.dirname(os.path.abspath(__file__))
+        # Deliberately wrong: always prints 'X' * n.
+        broken = ("import sys\n"
+                  "n = int(sys.argv[1])\n"
+                  "print('X' * n)\n")
+        result = _sp.run(
+            ["python3", "harness.py", "--",
+             "python3", "-c", broken],
+            cwd=repo_root,
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(result.returncode, 1)
+        # First failing n in the boundary list is n=1 (n=0 passes
+        # since the broken impl emits an empty line).
+        self.assertIn("n=1", result.stdout)
+#+end_src
+
+- [ ] *Step 7.2: Run all tests*
+
+Run: ~python3 -m unittest test_harness -v~
+
+Expected: every test passes, including the two end-to-end ones.
+
+- [ ] *Step 7.3: Manual smoke from the shell*
+
+Run from the project root:
+
+#+begin_src sh
+python3 harness.py -- python3 franustring.py
+#+end_src
+
+Expected stdout:
+
+#+begin_example
+PASS  203 cases  (boundary: 15, sweep: 0..200)
+#+end_example
+
+Expected exit code: ~0~. (Check with ~echo $?~.)
+
+Also verify the usage error path:
+
+#+begin_src sh
+python3 harness.py
+echo "exit=$?"
+#+end_src
+
+Expected: a usage message on stderr and ~exit=2~.
+
+- [ ] *Step 7.4: Commit*
+
+#+begin_src sh
+git add test_harness.py
+git commit -m "Add end-to-end harness tests against franustring.py"
+#+end_src
+
+* Verification checklist (after all tasks)
+
+- [ ] ~python3 -m unittest test_harness -v~ — all tests pass
+- [ ] ~python3 harness.py -- python3 franustring.py~ — exits 0,
+  prints ~PASS  203 cases  (boundary: 15, sweep: 0..200)~
+- [ ] ~python3 harness.py~ — exits 2, prints usage to stderr
+- [ ] ~git status~ — clean working tree, all changes committed
+- [ ] ~git log --oneline~ — one commit per task (7 new commits)
+
+* Out-of-scope (do not implement)
+
+These are explicitly not part of this plan:
+- Parallel execution of cases
+- Timeouts on subprocess calls
+- Randomized / property-based testing
+- ~{n}~-style placeholder substitution in the command
+- JUnit / TAP output formats
+- A ~--verbose~ mode beyond the spec's success / failure lines
+- Updating the project README or docstring
+- Adding ~pytest~ or any other test dependency
+
+If the implementer is tempted to add any of these "while they're in
+here," they should resist and surface the question instead.
