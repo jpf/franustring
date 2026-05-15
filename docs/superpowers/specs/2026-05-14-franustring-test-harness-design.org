@@ -35,15 +35,21 @@ positions ~p = 1, 2, …, n~:
 
 Examples:
 
-| ~n~ | output                |
-|-----+-----------------------|
-|   0 | ~""~                  |
-|   1 | ~"1"~                 |
-|   8 | ~"12345678"~          |
-|   9 | ~"123456789"~         |
-|  10 | ~"123456789("~        |
-|  11 | ~"123456789(1"~       |
-|  16 | ~"123456789(10)3456"~ |
+| ~n~ | output                 |
+|-----+------------------------|
+|   0 | ~""~                   |
+|   1 | ~"1"~                  |
+|   8 | ~"12345678"~           |
+|   9 | ~"12345678("~          |
+|  10 | ~"12345678(1"~         |
+|  11 | ~"12345678(10"~        |
+|  12 | ~"12345678(10)"~       |
+|  13 | ~"12345678(10)3"~      |
+|  16 | ~"12345678(10)3456"~   |
+
+Note the digit ~9~ never appears at position 9: the marker for
+milestone 10 begins with ~"("~ at position 9, so the digit-rule
+character at that position is overwritten by the marker.
 
 * Harness CLI
 
@@ -59,7 +65,7 @@ Invocation:
 Everything after ~--~ is the command to invoke. Examples:
 
 #+begin_src sh
-./harness.py -- python franustring.py
+./harness.py -- python3 franustring.py
 ./harness.py -- ./franustring-rs/target/release/franustring
 ./harness.py -- node franustring.js
 #+end_src
