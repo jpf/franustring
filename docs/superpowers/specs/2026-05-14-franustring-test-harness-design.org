@@ -1,0 +1,212 @@
+#+TITLE: Franustring Test Harness — Design
+#+DATE: 2026-05-14
+
+* Purpose
+
+A reusable test harness that validates whether an arbitrary command
+correctly generates franustrings. Given any executable that accepts an
+integer ~n~ and prints the franustring of length ~n~ to stdout, the
+harness runs it across a battery of values and confirms the output
+satisfies the franustring spec.
+
+The harness is implementation-agnostic: it can validate the existing
+~franustring.py~, a port in another language, or any future
+re-implementation.
+
+* Specification of a franustring (recap)
+
+For a given non-negative integer ~n~, the franustring of length ~n~ is
+a string of exactly ~n~ characters built by walking 1-indexed
+positions ~p = 1, 2, …, n~:
+
+- At each position ~p~, the character is ~str(p % 10)~ (i.e. the
+  digit ~0–9~), *except* where a milestone marker is inserted.
+
+- A milestone is any positive multiple of 10 (10, 20, 30, …). For
+  milestone ~N~, the marker is the literal string ~"(" + str(N) +
+  ")"~, with the opening ~"("~ at position ~N - 1~, the digits of ~N~
+  starting at position ~N~, and ~")"~ immediately after.
+
+- A marker that starts at or before position ~n~ but extends past ~n~
+  is truncated so the returned string is always exactly ~n~
+  characters.
+
+- ~n = 0~ yields the empty string.
+
+Examples:
+
+| ~n~ | output                |
+|-----+-----------------------|
+|   0 | ~""~                  |
+|   1 | ~"1"~                 |
+|   8 | ~"12345678"~          |
+|   9 | ~"123456789"~         |
+|  10 | ~"123456789("~        |
+|  11 | ~"123456789(1"~       |
+|  16 | ~"123456789(10)3456"~ |
+
+* Harness CLI
+
+Location: ~harness.py~ at the project root. Python 3, no third-party
+deps.
+
+Invocation:
+
+#+begin_src sh
+./harness.py -- <command> [args...]
+#+end_src
+
+Everything after ~--~ is the command to invoke. Examples:
+
+#+begin_src sh
+./harness.py -- python franustring.py
+./harness.py -- ./franustring-rs/target/release/franustring
+./harness.py -- node franustring.js
+#+end_src
+
+For each test value ~n~, the harness runs:
+
+#+begin_src sh
+<command> [args...] <n>
+#+end_src
+
+via ~subprocess.run~ with ~stdin~ closed. Stdout is captured as text;
+exactly one trailing newline is stripped if present. Stderr is
+captured separately for error reporting.
+
+If no ~--~ is supplied, or no command follows it, the harness prints a
+usage message to stderr and exits ~2~.
+
+* Test cases
+
+The harness runs two batches in this order, deduplicating values that
+appear in both:
+
+1. *Boundary list* (always run first, in this order):
+   ~0, 1, 2, 5, 9, 10, 11, 19, 20, 21, 99, 100, 101, 999, 1000~.
+
+   Hits the empty string, single digit, the digit before / on / after
+   each marker, and the edges around two-, three-, and four-digit
+   markers.
+
+2. *Sweep*: every integer from ~0~ through ~200~ inclusive.
+
+   Values already exercised by the boundary list are skipped (so each
+   ~n~ runs at most once). Run in ascending order.
+
+Total unique cases: ~203~ (15 boundary cases + 201 sweep values −
+13 overlaps).
+
+* Validation
+
+For each ~n~, in order, fail-fast:
+
+1. *Subprocess succeeds.* Exit code must be ~0~. Non-zero exit is a
+   failure.
+
+2. *Length matches.* ~len(output) == n~.
+
+3. *Structural property.* Walk the output left-to-right tracking the
+   1-indexed position ~p~ of the next character. Maintain a state
+   machine:
+
+   - When ~p~ is *not* immediately before a milestone (i.e. ~(p + 1) %
+     10 != 0~) and not inside a marker, the character at ~p~ must be
+     ~str(p % 10)~.
+
+   - When ~p == N - 1~ for some milestone ~N~ (i.e. ~(p + 1) % 10 ==
+     0~), a marker begins: the characters at positions ~N - 1, N, N +
+     1, …~ must match ~"(" + str(N) + ")"~ in sequence. The marker may
+     be truncated if it would extend past position ~n~.
+
+   - After ~")"~, normal digit positions resume.
+
+   Any deviation is a failure with a descriptive reason
+   (e.g. ~"position 14: expected '4', got '5'"~).
+
+* Failure output
+
+On the first failure the harness prints a two-line diff and exits ~1~:
+
+#+begin_example
+n=23
+expected: 12345678(10)345678(20)3
+got:      12345678(10)34567890(2
+#+end_example
+
+The ~expected~ value is computed by the harness from the franustring
+spec (an internal reference implementation inside ~harness.py~, used
+*only* to render the ~expected~ line for human-readable diffs).
+
+If the subprocess exited non-zero, the second line is replaced:
+
+#+begin_example
+n=23
+expected: 12345678(10)345678(20)3
+error:    exit 1, stderr: <captured stderr, one line>
+#+end_example
+
+If the length is wrong but the subprocess succeeded:
+
+#+begin_example
+n=23
+expected: 12345678(10)345678(20)3  (length 23)
+got:      12345678(10)34567  (length 17)
+#+end_example
+
+If the structural check is what failed, an additional reason line is
+printed before the ~got:~ line:
+
+#+begin_example
+n=23
+reason:   position 14: expected '4', got '5'
+expected: 12345678(10)345678(20)3
+got:      12345678(10)3556789(20)
+#+end_example
+
+* Success output
+
+On full success (all 203 cases pass), exit ~0~ and print one line to
+stdout:
+
+#+begin_example
+PASS  203 cases  (boundary: 15, sweep: 0..200)
+#+end_example
+
+* Components inside ~harness.py~
+
+The file is small (under ~200 lines) and has three internal pieces
+with clear boundaries:
+
+1. ~reference(n)~ — pure function returning the spec-correct
+   franustring for ~n~. Used to render the ~expected:~ line on
+   failure. Does *not* participate in the pass/fail decision.
+
+2. ~validate(output, n)~ — returns ~None~ on success or a short
+   string describing why ~output~ is not a valid franustring of
+   length ~n~. Implements the length + structural property check
+   from above. This is the authoritative correctness check.
+
+3. ~run_case(cmd, n)~ — invokes the subprocess, returns
+   ~(stdout, exit_code, stderr)~.
+
+   The top-level ~main~ wires these together: parse argv, build the
+   case list, loop, format failures.
+
+* Non-goals
+
+- No parallelism. Cases run sequentially; the harness must be simple
+  and deterministic.
+- No timeout. If a command hangs, the user kills it.
+- No randomized / property-based testing. The boundary + sweep
+  coverage is sufficient.
+- No "expected file" mode. The harness validates against the spec
+  via the structural check; it does not diff against a golden file.
+- No JUnit / TAP output. Plain text only.
+
+* Open questions
+
+None at the time of writing. If a future implementation needs
+~{n}~-style placeholder substitution or a different invocation
+convention, the CLI can be extended without breaking the current
+contract.
