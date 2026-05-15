@@ -6,5 +6,6 @@
 
 test.py
 
-# Go build artifact
+# Build artifacts
 /franustring-go
+/franustring-c
