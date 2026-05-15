@@ -287,5 +287,45 @@ class MainFailureOutputTests(unittest.TestCase):
         self.assertIn("got:      'X'", stdout)
 
 
+import os.path
+import subprocess as _sp
+
+
+class EndToEndTests(unittest.TestCase):
+    def test_harness_passes_against_franustring_py(self):
+        repo_root = os.path.dirname(os.path.abspath(__file__))
+        result = _sp.run(
+            ["python3", "harness.py", "--",
+             "python3", os.path.join(repo_root, "franustring.py")],
+            cwd=repo_root,
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(
+            result.returncode, 0,
+            msg=f"stdout={result.stdout!r} stderr={result.stderr!r}",
+        )
+        self.assertIn("PASS", result.stdout)
+        self.assertIn("203 cases", result.stdout)
+
+    def test_harness_fails_against_broken_impl(self):
+        repo_root = os.path.dirname(os.path.abspath(__file__))
+        # Deliberately wrong: always prints 'X' * n.
+        broken = ("import sys\n"
+                  "n = int(sys.argv[1])\n"
+                  "print('X' * n)\n")
+        result = _sp.run(
+            ["python3", "harness.py", "--",
+             "python3", "-c", broken],
+            cwd=repo_root,
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(result.returncode, 1)
+        # First failing n in the boundary list is n=1 (n=0 passes
+        # since the broken impl emits an empty line).
+        self.assertIn("n=1", result.stdout)
+
+
 if __name__ == "__main__":
     unittest.main()
