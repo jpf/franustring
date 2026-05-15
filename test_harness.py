@@ -1,6 +1,28 @@
+import contextlib
+import io
+import os.path
+import subprocess
 import unittest
 
-from harness import reference
+from harness import (
+    BOUNDARY_CASES,
+    SWEEP_MAX,
+    UsageError,
+    build_cases,
+    main,
+    parse_argv,
+    reference,
+    run_case,
+    validate,
+)
+
+
+REPO_ROOT = os.path.dirname(os.path.abspath(__file__))
+FIXTURES_DIR = os.path.join(REPO_ROOT, "test_fixtures")
+
+
+def fixture(name: str) -> str:
+    return os.path.join(FIXTURES_DIR, name)
 
 
 class ReferenceTests(unittest.TestCase):
@@ -14,8 +36,8 @@ class ReferenceTests(unittest.TestCase):
         self.assertEqual(reference(8), "12345678")
 
     def test_position_nine_is_open_paren(self):
-        # The marker for milestone 10 begins at position 9, so the
-        # digit 9 never appears.
+        # The marker for milestone 10 begins with "(" at position 9,
+        # so position 9 never holds the digit "9".
         self.assertEqual(reference(9), "12345678(")
 
     def test_marker_partial(self):
@@ -33,8 +55,6 @@ class ReferenceTests(unittest.TestCase):
         self.assertEqual(reference(23), "12345678(10)345678(20)3")
 
     def test_three_digit_marker(self):
-        # Marker for milestone 100 is "(100)" — 5 chars starting at
-        # position 99. So reference(99) ends with "(" only.
         out = reference(99)
         self.assertEqual(len(out), 99)
         self.assertTrue(out.endswith("(90)345678("),
@@ -45,9 +65,6 @@ class ReferenceTests(unittest.TestCase):
         self.assertEqual(len(out), 103)
         self.assertTrue(out.endswith("(100)"),
                         f"unexpected tail: {out[-10:]!r}")
-
-
-from harness import validate
 
 
 class ValidateTests(unittest.TestCase):
@@ -70,31 +87,26 @@ class ValidateTests(unittest.TestCase):
         self.assertIn("length", reason)
 
     def test_wrong_digit(self):
-        # Position 4 should be "4", not "9".
         reason = validate("1239", 4)
         self.assertIsNotNone(reason)
         self.assertIn("position 4", reason)
 
     def test_missing_open_paren(self):
-        # Position 9 should be "(", not "9".
         reason = validate("123456789", 9)
         self.assertIsNotNone(reason)
         self.assertIn("position 9", reason)
 
     def test_wrong_marker_digit(self):
-        # Position 10 should be "1" (digit of milestone 10), not "9".
         reason = validate("12345678(9", 10)
         self.assertIsNotNone(reason)
         self.assertIn("position 10", reason)
 
     def test_missing_close_paren(self):
-        # Position 12 should be ")", not "X".
         reason = validate("12345678(10X", 12)
         self.assertIsNotNone(reason)
         self.assertIn("position 12", reason)
 
     def test_digit_after_marker(self):
-        # Position 13 should be "3", not "9".
         reason = validate("12345678(10)9", 13)
         self.assertIsNotNone(reason)
         self.assertIn("position 13", reason)
@@ -107,44 +119,34 @@ class ValidateAcceptsReferenceTests(unittest.TestCase):
                 self.assertIsNone(validate(reference(n), n))
 
 
-from harness import run_case
-
-
 class RunCaseTests(unittest.TestCase):
     def test_echo(self):
-        # A one-liner that prints whatever integer it received.
-        cmd = ["python3", "-c", "import sys; print(sys.argv[1])"]
+        cmd = ["python3", fixture("echo_arg.py")]
         stdout, exit_code, stderr = run_case(cmd, 42)
         self.assertEqual(stdout, "42")
         self.assertEqual(exit_code, 0)
         self.assertEqual(stderr, "")
 
     def test_strips_exactly_one_trailing_newline(self):
-        # Print "abc\n\n" — should strip exactly one newline.
-        cmd = ["python3", "-c", "import sys; sys.stdout.write('abc\\n\\n')"]
+        cmd = ["python3", fixture("write_abc_double_newline.py")]
         stdout, exit_code, stderr = run_case(cmd, 0)
         self.assertEqual(stdout, "abc\n")
         self.assertEqual(exit_code, 0)
 
     def test_no_trailing_newline(self):
-        cmd = ["python3", "-c", "import sys; sys.stdout.write('abc')"]
+        cmd = ["python3", fixture("write_abc.py")]
         stdout, exit_code, stderr = run_case(cmd, 0)
         self.assertEqual(stdout, "abc")
 
     def test_nonzero_exit_captured(self):
-        cmd = ["python3", "-c",
-               "import sys; sys.stderr.write('boom'); sys.exit(2)"]
+        cmd = ["python3", fixture("stderr_boom_exit2.py")]
         stdout, exit_code, stderr = run_case(cmd, 0)
         self.assertEqual(exit_code, 2)
         self.assertEqual(stderr, "boom")
 
 
-from harness import parse_argv, build_cases, UsageError
-
-
 class ParseArgvTests(unittest.TestCase):
     def test_simple(self):
-        # argv[0] is the script name, argv[1:] is the user input.
         cmd = parse_argv(["harness.py", "--", "python3", "franustring.py"])
         self.assertEqual(cmd, ["python3", "franustring.py"])
 
@@ -168,8 +170,6 @@ class ParseArgvTests(unittest.TestCase):
 class BuildCasesTests(unittest.TestCase):
     def test_total_count(self):
         cases = build_cases()
-        # Boundary list has 15 entries, 13 of which are in [0,200].
-        # Sweep is 0..200 inclusive (201). Unique total = 15 + 201 - 13 = 203.
         self.assertEqual(len(cases), 203)
 
     def test_unique(self):
@@ -178,48 +178,19 @@ class BuildCasesTests(unittest.TestCase):
 
     def test_boundary_runs_first(self):
         cases = build_cases()
-        boundary = [0, 1, 2, 5, 9, 10, 11, 19, 20, 21,
-                    99, 100, 101, 999, 1000]
-        self.assertEqual(cases[: len(boundary)], boundary)
+        self.assertEqual(cases[: len(BOUNDARY_CASES)], BOUNDARY_CASES)
 
     def test_sweep_follows_in_order(self):
         cases = build_cases()
-        sweep_section = cases[15:]
-        # Sweep should be ascending and contain only values in [0,200]
-        # that are not already in the boundary list.
-        boundary_set = {0, 1, 2, 5, 9, 10, 11, 19, 20, 21, 99, 100, 101}
-        expected = [n for n in range(201) if n not in boundary_set]
+        sweep_section = cases[len(BOUNDARY_CASES):]
+        boundary_set = set(BOUNDARY_CASES)
+        expected = [n for n in range(SWEEP_MAX + 1) if n not in boundary_set]
         self.assertEqual(sweep_section, expected)
 
 
-import io
-import contextlib
-
-from harness import main
-
-
 class MainHappyPathTests(unittest.TestCase):
-    def test_success_against_reference_oneliner(self):
-        # A one-liner that *is* a correct franustring generator,
-        # implemented inline using the same algorithm as franustring.py.
-        # This lets us test main() without depending on franustring.py.
-        generator = (
-            "import sys\n"
-            "n = int(sys.argv[1])\n"
-            "chars = []\n"
-            "p = 1\n"
-            "while p <= n:\n"
-            "    if (p + 1) % 10 == 0:\n"
-            "        for c in f'({p + 1})':\n"
-            "            if p > n: break\n"
-            "            chars.append(c)\n"
-            "            p += 1\n"
-            "    else:\n"
-            "        chars.append(str(p % 10))\n"
-            "        p += 1\n"
-            "print(''.join(chars))\n"
-        )
-        argv = ["harness.py", "--", "python3", "-c", generator]
+    def test_success_against_good_fixture(self):
+        argv = ["harness.py", "--", "python3", fixture("good_franustring.py")]
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
             exit_code = main(argv)
@@ -237,8 +208,8 @@ class MainHappyPathTests(unittest.TestCase):
 
 
 class MainFailureOutputTests(unittest.TestCase):
-    def _run(self, snippet: str) -> tuple[int, str, str]:
-        argv = ["harness.py", "--", "python3", "-c", snippet]
+    def _run(self, fixture_name: str) -> tuple[int, str, str]:
+        argv = ["harness.py", "--", "python3", fixture(fixture_name)]
         out_buf = io.StringIO()
         err_buf = io.StringIO()
         with contextlib.redirect_stdout(out_buf), \
@@ -247,11 +218,7 @@ class MainFailureOutputTests(unittest.TestCase):
         return exit_code, out_buf.getvalue(), err_buf.getvalue()
 
     def test_nonzero_exit_format(self):
-        # Always exits 1 on stderr.
-        snippet = ("import sys\n"
-                   "sys.stderr.write('boom')\n"
-                   "sys.exit(1)\n")
-        exit_code, stdout, _ = self._run(snippet)
+        exit_code, stdout, _ = self._run("stderr_boom_exit1.py")
         self.assertEqual(exit_code, 1)
         self.assertIn("n=0", stdout)
         self.assertIn("expected: ''", stdout)
@@ -260,10 +227,10 @@ class MainFailureOutputTests(unittest.TestCase):
         self.assertIn("boom", stdout)
 
     def test_length_mismatch_format(self):
-        # Always prints "abc" regardless of n. Will fail at n=0
-        # (expected length 0, got 3).
-        snippet = "print('abc')\n"
-        exit_code, stdout, _ = self._run(snippet)
+        # print_abc.py always prints "abc\n"; run_case strips one
+        # newline so stdout is "abc". At n=0 expected length is 0,
+        # got 3.
+        exit_code, stdout, _ = self._run("print_abc.py")
         self.assertEqual(exit_code, 1)
         self.assertIn("n=0", stdout)
         self.assertIn("expected:", stdout)
@@ -272,14 +239,10 @@ class MainFailureOutputTests(unittest.TestCase):
         self.assertIn("(length 3)", stdout)
 
     def test_structural_failure_format(self):
-        # Right length, wrong content: prints 'X' * n.
-        snippet = ("import sys\n"
-                   "n = int(sys.argv[1])\n"
-                   "print('X' * n)\n")
-        exit_code, stdout, _ = self._run(snippet)
+        # print_x_times_n.py prints "X" * n. n=0 passes (empty); first
+        # failure is at n=1.
+        exit_code, stdout, _ = self._run("print_x_times_n.py")
         self.assertEqual(exit_code, 1)
-        # n=0 passes (length 0 vs length 0, no structural check fires
-        # at all). First failure is n=1.
         self.assertIn("n=1", stdout)
         self.assertIn("reason:", stdout)
         self.assertIn("position 1", stdout)
@@ -287,17 +250,12 @@ class MainFailureOutputTests(unittest.TestCase):
         self.assertIn("got:      'X'", stdout)
 
 
-import os.path
-import subprocess as _sp
-
-
 class EndToEndTests(unittest.TestCase):
     def test_harness_passes_against_franustring_py(self):
-        repo_root = os.path.dirname(os.path.abspath(__file__))
-        result = _sp.run(
+        result = subprocess.run(
             ["python3", "harness.py", "--",
-             "python3", os.path.join(repo_root, "franustring.py")],
-            cwd=repo_root,
+             "python3", os.path.join(REPO_ROOT, "franustring.py")],
+            cwd=REPO_ROOT,
             capture_output=True,
             text=True,
         )
@@ -309,21 +267,14 @@ class EndToEndTests(unittest.TestCase):
         self.assertIn("203 cases", result.stdout)
 
     def test_harness_fails_against_broken_impl(self):
-        repo_root = os.path.dirname(os.path.abspath(__file__))
-        # Deliberately wrong: always prints 'X' * n.
-        broken = ("import sys\n"
-                  "n = int(sys.argv[1])\n"
-                  "print('X' * n)\n")
-        result = _sp.run(
+        result = subprocess.run(
             ["python3", "harness.py", "--",
-             "python3", "-c", broken],
-            cwd=repo_root,
+             "python3", fixture("print_x_times_n.py")],
+            cwd=REPO_ROOT,
             capture_output=True,
             text=True,
         )
         self.assertEqual(result.returncode, 1)
-        # First failing n in the boundary list is n=1 (n=0 passes
-        # since the broken impl emits an empty line).
         self.assertIn("n=1", result.stdout)
 
 
