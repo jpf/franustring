@@ -236,5 +236,56 @@ class MainHappyPathTests(unittest.TestCase):
         self.assertIn("usage", buf.getvalue().lower())
 
 
+class MainFailureOutputTests(unittest.TestCase):
+    def _run(self, snippet: str) -> tuple[int, str, str]:
+        argv = ["harness.py", "--", "python3", "-c", snippet]
+        out_buf = io.StringIO()
+        err_buf = io.StringIO()
+        with contextlib.redirect_stdout(out_buf), \
+                contextlib.redirect_stderr(err_buf):
+            exit_code = main(argv)
+        return exit_code, out_buf.getvalue(), err_buf.getvalue()
+
+    def test_nonzero_exit_format(self):
+        # Always exits 1 on stderr.
+        snippet = ("import sys\n"
+                   "sys.stderr.write('boom')\n"
+                   "sys.exit(1)\n")
+        exit_code, stdout, _ = self._run(snippet)
+        self.assertEqual(exit_code, 1)
+        self.assertIn("n=0", stdout)
+        self.assertIn("expected: ''", stdout)
+        self.assertIn("error:", stdout)
+        self.assertIn("exit 1", stdout)
+        self.assertIn("boom", stdout)
+
+    def test_length_mismatch_format(self):
+        # Always prints "abc" regardless of n. Will fail at n=0
+        # (expected length 0, got 3).
+        snippet = "print('abc')\n"
+        exit_code, stdout, _ = self._run(snippet)
+        self.assertEqual(exit_code, 1)
+        self.assertIn("n=0", stdout)
+        self.assertIn("expected:", stdout)
+        self.assertIn("(length 0)", stdout)
+        self.assertIn("got:", stdout)
+        self.assertIn("(length 3)", stdout)
+
+    def test_structural_failure_format(self):
+        # Right length, wrong content: prints 'X' * n.
+        snippet = ("import sys\n"
+                   "n = int(sys.argv[1])\n"
+                   "print('X' * n)\n")
+        exit_code, stdout, _ = self._run(snippet)
+        self.assertEqual(exit_code, 1)
+        # n=0 passes (length 0 vs length 0, no structural check fires
+        # at all). First failure is n=1.
+        self.assertIn("n=1", stdout)
+        self.assertIn("reason:", stdout)
+        self.assertIn("position 1", stdout)
+        self.assertIn("expected: '1'", stdout)
+        self.assertIn("got:      'X'", stdout)
+
+
 if __name__ == "__main__":
     unittest.main()

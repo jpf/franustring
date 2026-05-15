@@ -143,9 +143,7 @@ def main(argv: list[str]) -> int:
         stdout, exit_code, stderr = run_case(cmd, n)
         reason = _check(stdout, exit_code, stderr, n)
         if reason is not None:
-            # Failure formatting is added in Task 6. Placeholder: emit a
-            # minimal line and exit 1.
-            sys.stdout.write(f"FAIL n={n}: {reason}\n")
+            _print_failure(n, stdout, exit_code, stderr)
             return 1
 
     boundary_count = len(BOUNDARY_CASES)
@@ -162,6 +160,35 @@ def _check(stdout: str, exit_code: int, stderr: str,
     if exit_code != 0:
         return f"exit {exit_code}"
     return validate(stdout, n)
+
+
+def _print_failure(n: int, stdout: str, exit_code: int,
+                   stderr: str) -> None:
+    """Print the diff for a single failed case. Branches per spec."""
+    expected = reference(n)
+    sys.stdout.write(f"n={n}\n")
+
+    if exit_code != 0:
+        sys.stdout.write(f"expected: {expected!r}\n")
+        # Collapse stderr to a single line for readability.
+        err_line = stderr.replace("\n", " ").strip()
+        sys.stdout.write(f"error:    exit {exit_code}, stderr: {err_line}\n")
+        return
+
+    if len(stdout) != n:
+        sys.stdout.write(
+            f"expected: {expected!r}  (length {len(expected)})\n"
+        )
+        sys.stdout.write(
+            f"got:      {stdout!r}  (length {len(stdout)})\n"
+        )
+        return
+
+    # Structural failure: length matches but content is wrong.
+    reason = validate(stdout, n)
+    sys.stdout.write(f"reason:   {reason}\n")
+    sys.stdout.write(f"expected: {expected!r}\n")
+    sys.stdout.write(f"got:      {stdout!r}\n")
 
 
 if __name__ == "__main__":
