@@ -8,6 +8,8 @@ across a battery of N values.
 
 from __future__ import annotations
 
+import subprocess
+
 
 def reference(n: int) -> str:
     """Return the spec-correct franustring of length n.
@@ -67,3 +69,21 @@ def validate(output: str, n: int) -> str | None:
             i += 1
             p += 1
     return None
+
+
+def run_case(cmd: list[str], n: int) -> tuple[str, int, str]:
+    """Invoke `cmd + [str(n)]` and return (stdout, exit_code, stderr).
+
+    Stdin is closed. Stdout has exactly one trailing newline stripped
+    if present. Stderr is returned verbatim.
+    """
+    result = subprocess.run(
+        cmd + [str(n)],
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+    )
+    stdout = result.stdout
+    if stdout.endswith("\n"):
+        stdout = stdout[:-1]
+    return stdout, result.returncode, result.stderr

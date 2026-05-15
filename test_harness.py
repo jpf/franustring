@@ -107,5 +107,37 @@ class ValidateAcceptsReferenceTests(unittest.TestCase):
                 self.assertIsNone(validate(reference(n), n))
 
 
+from harness import run_case
+
+
+class RunCaseTests(unittest.TestCase):
+    def test_echo(self):
+        # A one-liner that prints whatever integer it received.
+        cmd = ["python3", "-c", "import sys; print(sys.argv[1])"]
+        stdout, exit_code, stderr = run_case(cmd, 42)
+        self.assertEqual(stdout, "42")
+        self.assertEqual(exit_code, 0)
+        self.assertEqual(stderr, "")
+
+    def test_strips_exactly_one_trailing_newline(self):
+        # Print "abc\n\n" — should strip exactly one newline.
+        cmd = ["python3", "-c", "import sys; sys.stdout.write('abc\\n\\n')"]
+        stdout, exit_code, stderr = run_case(cmd, 0)
+        self.assertEqual(stdout, "abc\n")
+        self.assertEqual(exit_code, 0)
+
+    def test_no_trailing_newline(self):
+        cmd = ["python3", "-c", "import sys; sys.stdout.write('abc')"]
+        stdout, exit_code, stderr = run_case(cmd, 0)
+        self.assertEqual(stdout, "abc")
+
+    def test_nonzero_exit_captured(self):
+        cmd = ["python3", "-c",
+               "import sys; sys.stderr.write('boom'); sys.exit(2)"]
+        stdout, exit_code, stderr = run_case(cmd, 0)
+        self.assertEqual(exit_code, 2)
+        self.assertEqual(stderr, "boom")
+
+
 if __name__ == "__main__":
     unittest.main()
