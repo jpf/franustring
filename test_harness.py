@@ -47,5 +47,65 @@ class ReferenceTests(unittest.TestCase):
                         f"unexpected tail: {out[-10:]!r}")
 
 
+from harness import validate
+
+
+class ValidateTests(unittest.TestCase):
+    def test_empty_ok(self):
+        self.assertIsNone(validate("", 0))
+
+    def test_simple_ok(self):
+        self.assertIsNone(validate("12345678", 8))
+        self.assertIsNone(validate("12345678(10)3456", 16))
+        self.assertIsNone(validate("12345678(10)345678(20)3", 23))
+
+    def test_truncated_marker_ok(self):
+        self.assertIsNone(validate("12345678(", 9))
+        self.assertIsNone(validate("12345678(1", 10))
+        self.assertIsNone(validate("12345678(10", 11))
+
+    def test_length_mismatch(self):
+        reason = validate("123", 5)
+        self.assertIsNotNone(reason)
+        self.assertIn("length", reason)
+
+    def test_wrong_digit(self):
+        # Position 4 should be "4", not "9".
+        reason = validate("1239", 4)
+        self.assertIsNotNone(reason)
+        self.assertIn("position 4", reason)
+
+    def test_missing_open_paren(self):
+        # Position 9 should be "(", not "9".
+        reason = validate("123456789", 9)
+        self.assertIsNotNone(reason)
+        self.assertIn("position 9", reason)
+
+    def test_wrong_marker_digit(self):
+        # Position 10 should be "1" (digit of milestone 10), not "9".
+        reason = validate("12345678(9", 10)
+        self.assertIsNotNone(reason)
+        self.assertIn("position 10", reason)
+
+    def test_missing_close_paren(self):
+        # Position 12 should be ")", not "X".
+        reason = validate("12345678(10X", 12)
+        self.assertIsNotNone(reason)
+        self.assertIn("position 12", reason)
+
+    def test_digit_after_marker(self):
+        # Position 13 should be "3", not "9".
+        reason = validate("12345678(10)9", 13)
+        self.assertIsNotNone(reason)
+        self.assertIn("position 13", reason)
+
+
+class ValidateAcceptsReferenceTests(unittest.TestCase):
+    def test_sweep_0_to_250(self):
+        for n in range(251):
+            with self.subTest(n=n):
+                self.assertIsNone(validate(reference(n), n))
+
+
 if __name__ == "__main__":
     unittest.main()
