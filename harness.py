@@ -141,9 +141,9 @@ def main(argv: list[str]) -> int:
     cases = build_cases()
     for n in cases:
         stdout, exit_code, stderr = run_case(cmd, n)
-        reason = _check(stdout, exit_code, stderr, n)
-        if reason is not None:
-            _print_failure(n, stdout, exit_code, stderr)
+        failure = _check(stdout, exit_code, stderr, n)
+        if failure is not None:
+            _print_failure(n, stdout, exit_code, stderr, failure)
             return 1
 
     boundary_count = len(BOUNDARY_CASES)
@@ -163,8 +163,12 @@ def _check(stdout: str, exit_code: int, stderr: str,
 
 
 def _print_failure(n: int, stdout: str, exit_code: int,
-                   stderr: str) -> None:
-    """Print the diff for a single failed case. Branches per spec."""
+                   stderr: str, reason: str) -> None:
+    """Print the diff for a single failed case. Branches per spec.
+
+    `reason` is the message already computed by _check, so validate is
+    not run a second time.
+    """
     expected = reference(n)
     sys.stdout.write(f"n={n}\n")
 
@@ -185,7 +189,6 @@ def _print_failure(n: int, stdout: str, exit_code: int,
         return
 
     # Structural failure: length matches but content is wrong.
-    reason = validate(stdout, n)
     sys.stdout.write(f"reason:   {reason}\n")
     sys.stdout.write(f"expected: {expected!r}\n")
     sys.stdout.write(f"got:      {stdout!r}\n")

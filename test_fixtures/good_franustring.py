@@ -1,3 +1,6 @@
+# A deliberately independent correct implementation. Kept separate
+# from harness.reference so the harness happy-path test does not
+# validate the harness against its own internals.
 import sys
 
 n = int(sys.argv[1])

@@ -132,12 +132,18 @@ For each ~n~, in order, fail-fast:
 
 * Failure output
 
+String values on the ~expected:~ and ~got:~ lines are rendered with
+Python ~repr()~ (i.e. wrapped in quotes). This is deliberate: it makes
+the empty string and any trailing/edge whitespace unambiguous in the
+diff, which a bare unquoted form cannot. Examples below show the
+quotes accordingly.
+
 On the first failure the harness prints a two-line diff and exits ~1~:
 
 #+begin_example
 n=23
-expected: 12345678(10)345678(20)3
-got:      12345678(10)34567890(2
+expected: '12345678(10)345678(20)3'
+got:      '12345678(10)34567890(2'
 #+end_example
 
 The ~expected~ value is computed by the harness from the franustring
@@ -148,7 +154,7 @@ If the subprocess exited non-zero, the second line is replaced:
 
 #+begin_example
 n=23
-expected: 12345678(10)345678(20)3
+expected: '12345678(10)345678(20)3'
 error:    exit 1, stderr: <captured stderr, one line>
 #+end_example
 
@@ -156,8 +162,8 @@ If the length is wrong but the subprocess succeeded:
 
 #+begin_example
 n=23
-expected: 12345678(10)345678(20)3  (length 23)
-got:      12345678(10)34567  (length 17)
+expected: '12345678(10)345678(20)3'  (length 23)
+got:      '12345678(10)34567'  (length 17)
 #+end_example
 
 If the structural check is what failed, an additional reason line is
@@ -166,8 +172,8 @@ printed before the ~got:~ line:
 #+begin_example
 n=23
 reason:   position 14: expected '4', got '5'
-expected: 12345678(10)345678(20)3
-got:      12345678(10)3556789(20)
+expected: '12345678(10)345678(20)3'
+got:      '12345678(10)3556789(20)'
 #+end_example
 
 * Success output
