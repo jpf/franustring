@@ -71,6 +71,43 @@ def validate(output: str, n: int) -> str | None:
     return None
 
 
+BOUNDARY_CASES: list[int] = [
+    0, 1, 2, 5, 9, 10, 11, 19, 20, 21,
+    99, 100, 101, 999, 1000,
+]
+SWEEP_MAX: int = 200
+
+
+class UsageError(Exception):
+    """Raised when argv does not match the expected harness CLI."""
+
+
+def parse_argv(argv: list[str]) -> list[str]:
+    """Return the command-and-args list following `--`.
+
+    argv is the full sys.argv (argv[0] is the script name).
+    Raises UsageError if `--` is missing or nothing follows it.
+    """
+    if "--" not in argv[1:]:
+        raise UsageError("missing '--' separator")
+    sep = argv.index("--", 1)
+    cmd = argv[sep + 1:]
+    if not cmd:
+        raise UsageError("no command after '--'")
+    return cmd
+
+
+def build_cases() -> list[int]:
+    """Return the deterministic list of n-values to test, no duplicates.
+
+    Boundary list first, then the 0..SWEEP_MAX sweep with any value
+    already in the boundary list filtered out.
+    """
+    boundary_set = set(BOUNDARY_CASES)
+    sweep = [n for n in range(SWEEP_MAX + 1) if n not in boundary_set]
+    return list(BOUNDARY_CASES) + sweep
+
+
 def run_case(cmd: list[str], n: int) -> tuple[str, int, str]:
     """Invoke `cmd + [str(n)]` and return (stdout, exit_code, stderr).
 

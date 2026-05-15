@@ -139,5 +139,58 @@ class RunCaseTests(unittest.TestCase):
         self.assertEqual(stderr, "boom")
 
 
+from harness import parse_argv, build_cases, UsageError
+
+
+class ParseArgvTests(unittest.TestCase):
+    def test_simple(self):
+        # argv[0] is the script name, argv[1:] is the user input.
+        cmd = parse_argv(["harness.py", "--", "python3", "franustring.py"])
+        self.assertEqual(cmd, ["python3", "franustring.py"])
+
+    def test_single_command(self):
+        cmd = parse_argv(["harness.py", "--", "./franustring"])
+        self.assertEqual(cmd, ["./franustring"])
+
+    def test_no_double_dash_raises(self):
+        with self.assertRaises(UsageError):
+            parse_argv(["harness.py", "python3", "franustring.py"])
+
+    def test_nothing_after_double_dash_raises(self):
+        with self.assertRaises(UsageError):
+            parse_argv(["harness.py", "--"])
+
+    def test_no_args_raises(self):
+        with self.assertRaises(UsageError):
+            parse_argv(["harness.py"])
+
+
+class BuildCasesTests(unittest.TestCase):
+    def test_total_count(self):
+        cases = build_cases()
+        # Boundary list has 15 entries, 13 of which are in [0,200].
+        # Sweep is 0..200 inclusive (201). Unique total = 15 + 201 - 13 = 203.
+        self.assertEqual(len(cases), 203)
+
+    def test_unique(self):
+        cases = build_cases()
+        self.assertEqual(len(cases), len(set(cases)))
+
+    def test_boundary_runs_first(self):
+        cases = build_cases()
+        boundary = [0, 1, 2, 5, 9, 10, 11, 19, 20, 21,
+                    99, 100, 101, 999, 1000]
+        self.assertEqual(cases[: len(boundary)], boundary)
+
+    def test_sweep_follows_in_order(self):
+        cases = build_cases()
+        sweep_section = cases[15:]
+        # Sweep should be ascending and contain only values in [0,200]
+        # that are not already in the boundary list.
+        boundary_set = {0, 1, 2, 5, 9, 10, 11, 19, 20, 21, 99, 100, 101}
+        expected = [n for n in range(201) if n not in boundary_set]
+        self.assertEqual(sweep_section, expected)
+
+
 if __name__ == "__main__":
     unittest.main()
