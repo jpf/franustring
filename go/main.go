@@ -4,28 +4,45 @@ package main
 
 import (
 	"fmt"
+	"iter"
 	"os"
 	"strconv"
-	"strings"
 )
 
-// franustring returns the franustring of length n. It builds the
-// untruncated stream (whole digits and whole "(N)" markers) and slices
-// to n: the first n bytes are identical whether or not a final marker
-// would have been cut short, so no mid-marker bookkeeping is needed.
-func franustring(n int) string {
-	var b strings.Builder
-	for p := 1; b.Len() < n; {
-		if (p+1)%10 == 0 {
-			m := fmt.Sprintf("(%d)", p+1)
-			b.WriteString(m)
-			p += len(m)
-		} else {
-			b.WriteByte('0' + byte(p%10))
-			p++
+// stream yields the one true (infinite) franustring, byte by byte. It
+// knows nothing about any length: a digit '0'+p%10 at each position p,
+// except where the milestone marker "(p+1)" is spliced in.
+func stream() iter.Seq[byte] {
+	return func(yield func(byte) bool) {
+		for p := 1; ; {
+			if (p+1)%10 == 0 {
+				m := fmt.Sprintf("(%d)", p+1)
+				for i := 0; i < len(m); i++ {
+					if !yield(m[i]) {
+						return
+					}
+				}
+				p += len(m)
+			} else {
+				if !yield('0' + byte(p%10)) {
+					return
+				}
+				p++
+			}
 		}
 	}
-	return b.String()[:n]
+}
+
+// franustring is just the first n bytes of that stream.
+func franustring(n int) string {
+	b := make([]byte, 0, n)
+	for c := range stream() {
+		if len(b) == n {
+			break
+		}
+		b = append(b, c)
+	}
+	return string(b)
 }
 
 func main() {
