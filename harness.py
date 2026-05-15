@@ -9,6 +9,7 @@ across a battery of N values.
 from __future__ import annotations
 
 import subprocess
+import sys
 
 
 def reference(n: int) -> str:
@@ -124,3 +125,44 @@ def run_case(cmd: list[str], n: int) -> tuple[str, int, str]:
     if stdout.endswith("\n"):
         stdout = stdout[:-1]
     return stdout, result.returncode, result.stderr
+
+
+USAGE = "usage: harness.py -- <command> [args...]\n"
+
+
+def main(argv: list[str]) -> int:
+    """Run all cases against the command in argv. Return process exit code."""
+    try:
+        cmd = parse_argv(argv)
+    except UsageError as e:
+        sys.stderr.write(f"{USAGE}error: {e}\n")
+        return 2
+
+    cases = build_cases()
+    for n in cases:
+        stdout, exit_code, stderr = run_case(cmd, n)
+        reason = _check(stdout, exit_code, stderr, n)
+        if reason is not None:
+            # Failure formatting is added in Task 6. Placeholder: emit a
+            # minimal line and exit 1.
+            sys.stdout.write(f"FAIL n={n}: {reason}\n")
+            return 1
+
+    boundary_count = len(BOUNDARY_CASES)
+    sys.stdout.write(
+        f"PASS  {len(cases)} cases  "
+        f"(boundary: {boundary_count}, sweep: 0..{SWEEP_MAX})\n"
+    )
+    return 0
+
+
+def _check(stdout: str, exit_code: int, stderr: str,
+           n: int) -> str | None:
+    """Return None if the case passed, else a short reason. Internal."""
+    if exit_code != 0:
+        return f"exit {exit_code}"
+    return validate(stdout, n)
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

@@ -192,5 +192,49 @@ class BuildCasesTests(unittest.TestCase):
         self.assertEqual(sweep_section, expected)
 
 
+import io
+import contextlib
+
+from harness import main
+
+
+class MainHappyPathTests(unittest.TestCase):
+    def test_success_against_reference_oneliner(self):
+        # A one-liner that *is* a correct franustring generator,
+        # implemented inline using the same algorithm as franustring.py.
+        # This lets us test main() without depending on franustring.py.
+        generator = (
+            "import sys\n"
+            "n = int(sys.argv[1])\n"
+            "chars = []\n"
+            "p = 1\n"
+            "while p <= n:\n"
+            "    if (p + 1) % 10 == 0:\n"
+            "        for c in f'({p + 1})':\n"
+            "            if p > n: break\n"
+            "            chars.append(c)\n"
+            "            p += 1\n"
+            "    else:\n"
+            "        chars.append(str(p % 10))\n"
+            "        p += 1\n"
+            "print(''.join(chars))\n"
+        )
+        argv = ["harness.py", "--", "python3", "-c", generator]
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            exit_code = main(argv)
+        self.assertEqual(exit_code, 0)
+        self.assertIn("PASS", buf.getvalue())
+        self.assertIn("203 cases", buf.getvalue())
+
+    def test_usage_error_returns_2(self):
+        argv = ["harness.py"]
+        buf = io.StringIO()
+        with contextlib.redirect_stderr(buf):
+            exit_code = main(argv)
+        self.assertEqual(exit_code, 2)
+        self.assertIn("usage", buf.getvalue().lower())
+
+
 if __name__ == "__main__":
     unittest.main()
