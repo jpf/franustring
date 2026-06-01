@@ -1,0 +1,72 @@
+#+TITLE: franustring
+#+AUTHOR: Joël Franušić
+
+* What is a franustring?
+
+A *franustring* is a self measuring string.
+
+The length of a franustring can be determined by reading the string
+from the end, looking for the digits surrounded by parenthesis and
+then reading the last digit.
+
+Here are some examples:
+
+|----------------------------------+--------|
+|                          Example | Length |
+|----------------------------------+--------|
+|                       12345678(1 |     10 |
+|                 12345678(10)3456 |     16 |
+| 12345678(10)345678(20)345678(30) |     32 |
+|----------------------------------+--------|
+
+I created the franustring after finding that a test string that I
+thought was 255 characters ("a" x 255) was actually 256 characters.
+
+I tried looking for pre-existing strings but finding none, decided to
+make my own. I picked the name "franustring" because I think it's a
+funny play on my last name.
+
+** How to make a franustring
+
+A franustring is the repeating sequence of =12345678=, an
+open parenthesis =(= the current multiple of ten, then a close
+parenthesis =)= then the next number in the sequence of =12345678=
+such that the numbers corrispond with the last digit of the string
+length.
+
+* Test data                                                        :noexport:
+
+This is the Python file that I used to come up with the format of a
+franustring
+
+#+NAME: test.py
+#+begin_src python
+# 012345678910...5678920...5678930...5678940...5678950...5678960...5678970...5678980...5678990...56789100..56789110..56789
+# 012345678_10___5678_20___5678_30_345678_40___5678_50___5678_60___5678_70___5678_80___5678_90___5678_100__5678_110__5678_
+# 012345678[10]345678[20]345678[30]345678[40]345678[50]345678[60]345678[70]345678[80]345678[90]345678[100]45678[110]45678[
+# 012345678(10)345678(20)345678(30)345678(40)345678(50)345678(60)345678(70)345678(80)345678(90)345678(100)45678(110)45678(
+# 012345678_10_345678_20_345678_30_345678_40_345678_50_345678_60_345678_70_345678_80_345678_90_345678_100_45678_110_45678_
+# 012345678|10|345678|20|345678|30|345678|40|345678|50|345678|60|345678|70|345678|80|345678|90|345678|100|45678|110|45678|
+# 012345678.10.345678.20.345678.30.345678.40.345678.50.345678.60.345678.70.345678.80.345678.90.345678.100.45678.110.45678.
+
+def ruler(n):
+    s = "123456789"
+    i = 10
+    while len(s) < n:
+        label = str(i)            # e.g. "20"
+        pad = i - len(s) - len(label)
+        s += "." * pad + label
+        i += 10
+    return s[:n]
+
+print(ruler(16))
+print(ruler(32))
+print(ruler(64))
+print(ruler(128))
+
+#+end_src
+
+
+
+
+
