@@ -8,6 +8,7 @@ across a battery of N values.
 
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 
@@ -83,19 +84,22 @@ class UsageError(Exception):
     """Raised when argv does not match the expected harness CLI."""
 
 
-def parse_argv(argv: list[str]) -> list[str]:
-    """Return the command-and-args list following `--`.
+def parse_argv(argv: list[str]) -> str:
+    """Return the example directory named after `--`-free argv.
 
-    argv is the full sys.argv (argv[0] is the script name).
-    Raises UsageError if `--` is missing or nothing follows it.
+    argv is the full sys.argv (argv[0] is the script name). Expects
+    exactly one argument: a directory containing a Makefile with a
+    `run` target. Raises UsageError otherwise.
     """
-    if "--" not in argv[1:]:
-        raise UsageError("missing '--' separator")
-    sep = argv.index("--", 1)
-    cmd = argv[sep + 1:]
-    if not cmd:
-        raise UsageError("no command after '--'")
-    return cmd
+    args = argv[1:]
+    if len(args) != 1:
+        raise UsageError("expected exactly one directory argument")
+    directory = args[0]
+    if not os.path.isdir(directory):
+        raise UsageError(f"not a directory: {directory}")
+    if not os.path.isfile(os.path.join(directory, "Makefile")):
+        raise UsageError(f"no Makefile in {directory}")
+    return directory
 
 
 def build_cases() -> list[int]:
@@ -109,14 +113,16 @@ def build_cases() -> list[int]:
     return list(BOUNDARY_CASES) + sweep
 
 
-def run_case(cmd: list[str], n: int) -> tuple[str, int, str]:
-    """Invoke `cmd + [str(n)]` and return (stdout, exit_code, stderr).
+def run_case(directory: str, n: int) -> tuple[str, int, str]:
+    """Invoke `make -s -C <directory> run N=<n>`.
 
-    Stdin is closed. Stdout has exactly one trailing newline stripped
-    if present. Stderr is returned verbatim.
+    Returns (stdout, exit_code, stderr). Stdin is closed. The `-s` flag
+    suppresses make's recipe echo so stdout is exactly the program's
+    output. Exactly one trailing newline is stripped from stdout if
+    present; stderr is returned verbatim.
     """
     result = subprocess.run(
-        cmd + [str(n)],
+        ["make", "-s", "-C", directory, "run", f"N={n}"],
         stdin=subprocess.DEVNULL,
         capture_output=True,
         text=True,
@@ -127,28 +133,32 @@ def run_case(cmd: list[str], n: int) -> tuple[str, int, str]:
     return stdout, result.returncode, result.stderr
 
 
-USAGE = "usage: harness.py -- <command> [args...]\n"
+USAGE = "usage: test-all.py <dir>\n"
 
 
 def main(argv: list[str]) -> int:
-    """Run all cases against the command in argv. Return process exit code."""
+    """Run all cases against the example in argv's directory.
+
+    Returns the process exit code.
+    """
     try:
-        cmd = parse_argv(argv)
+        directory = parse_argv(argv)
     except UsageError as e:
         sys.stderr.write(f"{USAGE}error: {e}\n")
         return 2
 
     cases = build_cases()
     for n in cases:
-        stdout, exit_code, stderr = run_case(cmd, n)
+        stdout, exit_code, stderr = run_case(directory, n)
         failure = _check(stdout, exit_code, stderr, n)
         if failure is not None:
+            sys.stdout.write(f"{directory}: FAIL\n")
             _print_failure(n, stdout, exit_code, stderr, failure)
             return 1
 
     boundary_count = len(BOUNDARY_CASES)
     sys.stdout.write(
-        f"PASS  {len(cases)} cases  "
+        f"{directory}: PASS  {len(cases)} cases  "
         f"(boundary: {boundary_count}, sweep: 0..{SWEEP_MAX})\n"
     )
     return 0
