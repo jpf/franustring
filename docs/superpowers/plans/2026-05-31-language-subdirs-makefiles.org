@@ -59,8 +59,9 @@ Expected: an empty line (just a newline).
 - [ ] *Step 4: Verify silent mode is clean (this is what the harness uses)*
 
 Run: =make -s -C python run N=10=
-Expected exactly: =123456789(= followed by newline, with no =make= or
-recipe text on stdout.
+Expected exactly: =12345678(1= followed by newline, with no =make= or
+recipe text on stdout. (The =(10)= marker begins at position 9, so the
+10-char prefix ends mid-marker.)
 
 - [ ] *Step 5: Commit*
 

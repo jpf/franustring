@@ -7,5 +7,5 @@
 test.py
 
 # Build artifacts
-/franustring-go
-/franustring-c
+c/franustring
+go/franustring
