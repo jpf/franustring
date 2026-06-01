@@ -1,0 +1,443 @@
+#+TITLE: Per-language subdirectories with Makefiles — Implementation Plan
+
+* For agentic workers
+
+REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development
+(recommended) or superpowers:executing-plans to implement this plan
+task-by-task. Steps use checkbox (=- [ ]=) syntax for tracking.
+
+*Goal:* Put each language example in its own subdirectory with a
+Makefile exposing =make run N=<x>=, and refactor the harness into
+=test-all.py= which delegates build+run to those Makefiles, driven by a
+root =make test=.
+
+*Architecture:* Each language dir honors one contract — =make run N=<x>=
+prints the franustring of length x to stdout. =test-all.py <dir>= runs
+the existing boundary+sweep battery by invoking =make -s -C <dir> run
+N=<n>= per case and validating stdout. Root =make test= discovers every
+subdir with a Makefile and runs =test-all.py= on each.
+
+*Tech Stack:* GNU Make, Python 3, gcc/clang, Go 1.24, bash.
+
+* Reference: spec
+
+See =docs/superpowers/specs/2026-05-31-language-subdirs-makefiles-design.org=.
+
+----------
+
+* Task 1: Create the python/ directory with Makefile
+
+*Files:*
+- Create: =python/franustring.py= (moved from =franustring.py=)
+- Create: =python/Makefile=
+
+- [ ] *Step 1: Move the Python source into python/*
+
+#+begin_src bash
+git mv franustring.py python/franustring.py
+#+end_src
+
+- [ ] *Step 2: Create =python/Makefile=*
+
+#+begin_src makefile
+N ?= 0
+
+run:
+	@python3 franustring.py $(N)
+
+.PHONY: run
+#+end_src
+
+- [ ] *Step 3: Verify =make run= prints the right output*
+
+Run: =make -C python run N=16=
+Expected (one line): =12345678(10)3456=
+
+Run: =make -C python run N=0=
+Expected: an empty line (just a newline).
+
+- [ ] *Step 4: Verify silent mode is clean (this is what the harness uses)*
+
+Run: =make -s -C python run N=10=
+Expected exactly: =123456789(= followed by newline, with no =make= or
+recipe text on stdout.
+
+- [ ] *Step 5: Commit*
+
+#+begin_src bash
+git add python/franustring.py python/Makefile
+git commit -m "Move Python example into python/ with Makefile"
+#+end_src
+
+----------
+
+* Task 2: Create the bash/ directory with Makefile
+
+*Files:*
+- Create: =bash/franustring.sh= (moved from =franustring.sh=)
+- Create: =bash/Makefile=
+
+- [ ] *Step 1: Move the bash source into bash/*
+
+#+begin_src bash
+git mv franustring.sh bash/franustring.sh
+#+end_src
+
+- [ ] *Step 2: Create =bash/Makefile=*
+
+#+begin_src makefile
+N ?= 0
+
+run:
+	@bash franustring.sh $(N)
+
+.PHONY: run
+#+end_src
+
+- [ ] *Step 3: Verify =make run= output*
+
+Run: =make -s -C bash run N=16=
+Expected: =12345678(10)3456=
+
+Run: =make -s -C bash run N=0=
+Expected: an empty line.
+
+- [ ] *Step 4: Commit*
+
+#+begin_src bash
+git add bash/franustring.sh bash/Makefile
+git commit -m "Move bash example into bash/ with Makefile"
+#+end_src
+
+----------
+
+* Task 3: Add c/Makefile
+
+*Files:*
+- Create: =c/Makefile=
+- Modify: =.gitignore= (ignore the built binary)
+
+The C source =c/franustring.c= already exists and takes N as argv[1].
+
+- [ ] *Step 1: Create =c/Makefile=*
+
+#+begin_src makefile
+N ?= 0
+
+franustring: franustring.c
+	gcc -O2 -o franustring franustring.c
+
+run: franustring
+	@./franustring $(N)
+
+clean:
+	rm -f franustring
+
+.PHONY: run clean
+#+end_src
+
+- [ ] *Step 2: Ignore the built binary*
+
+Replace the stale =Build artifacts= block in =.gitignore= (currently
+=/franustring-go= and =/franustring-c=) with:
+
+#+begin_example
+# Build artifacts
+c/franustring
+go/franustring
+#+end_example
+
+- [ ] *Step 3: Verify build + run, then clean*
+
+Run: =make -s -C c run N=16=
+Expected: =12345678(10)3456=
+
+Run: =make -C c clean= then confirm =c/franustring= is gone:
+=test ! -e c/franustring && echo removed= -> prints =removed=.
+
+- [ ] *Step 4: Commit*
+
+#+begin_src bash
+git add c/Makefile .gitignore
+git commit -m "Add c/Makefile and ignore built binary"
+#+end_src
+
+----------
+
+* Task 4: Add go/Makefile
+
+*Files:*
+- Create: =go/Makefile=
+
+=go/main.go= and =go/go.mod= already exist; =main.go= takes N as argv[1].
+The built binary path =go/franustring= was already added to =.gitignore=
+in Task 3.
+
+- [ ] *Step 1: Create =go/Makefile=*
+
+#+begin_src makefile
+N ?= 0
+
+franustring: main.go go.mod
+	go build -o franustring .
+
+run: franustring
+	@./franustring $(N)
+
+clean:
+	rm -f franustring
+
+.PHONY: run clean
+#+end_src
+
+- [ ] *Step 2: Verify build + run, then clean*
+
+Run: =make -s -C go run N=16=
+Expected: =12345678(10)3456=
+
+Run: =make -C go clean= then =test ! -e go/franustring && echo removed=
+-> prints =removed=.
+
+- [ ] *Step 3: Commit*
+
+#+begin_src bash
+git add go/Makefile
+git commit -m "Add go/Makefile"
+#+end_src
+
+----------
+
+* Task 5: Refactor harness.py into test-all.py
+
+*Files:*
+- Create: =test-all.py= (renamed + refactored from =harness.py=)
+- Delete: =harness.py=
+
+The refactor keeps =reference()=, =validate()=, =BOUNDARY_CASES=,
+=SWEEP_MAX=, =build_cases()=, =UsageError=, =_check()=, and
+=_print_failure()= unchanged. Only the argv handling, =run_case()=, the
+=USAGE= string, and =main()='s labeling change.
+
+- [ ] *Step 1: Rename the file in git*
+
+#+begin_src bash
+git mv harness.py test-all.py
+#+end_src
+
+- [ ] *Step 2: Add =import os= at the top of =test-all.py=*
+
+The current imports are:
+
+#+begin_src python
+import subprocess
+import sys
+#+end_src
+
+Change them to:
+
+#+begin_src python
+import os
+import subprocess
+import sys
+#+end_src
+
+- [ ] *Step 3: Replace =parse_argv= with directory parsing*
+
+Replace the existing =parse_argv= function (the one that looks for =--=)
+with:
+
+#+begin_src python
+def parse_argv(argv: list[str]) -> str:
+    """Return the example directory named after `--`-free argv.
+
+    argv is the full sys.argv (argv[0] is the script name). Expects
+    exactly one argument: a directory containing a Makefile with a
+    `run` target. Raises UsageError otherwise.
+    """
+    args = argv[1:]
+    if len(args) != 1:
+        raise UsageError("expected exactly one directory argument")
+    directory = args[0]
+    if not os.path.isdir(directory):
+        raise UsageError(f"not a directory: {directory}")
+    if not os.path.isfile(os.path.join(directory, "Makefile")):
+        raise UsageError(f"no Makefile in {directory}")
+    return directory
+#+end_src
+
+- [ ] *Step 4: Replace =run_case= to drive the Makefile*
+
+Replace the existing =run_case= function with:
+
+#+begin_src python
+def run_case(directory: str, n: int) -> tuple[str, int, str]:
+    """Invoke `make -s -C <directory> run N=<n>`.
+
+    Returns (stdout, exit_code, stderr). Stdin is closed. The `-s` flag
+    suppresses make's recipe echo so stdout is exactly the program's
+    output. Exactly one trailing newline is stripped from stdout if
+    present; stderr is returned verbatim.
+    """
+    result = subprocess.run(
+        ["make", "-s", "-C", directory, "run", f"N={n}"],
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+    )
+    stdout = result.stdout
+    if stdout.endswith("\n"):
+        stdout = stdout[:-1]
+    return stdout, result.returncode, result.stderr
+#+end_src
+
+- [ ] *Step 5: Update =USAGE= and =main()=*
+
+Replace the =USAGE= constant:
+
+#+begin_src python
+USAGE = "usage: test-all.py <dir>\n"
+#+end_src
+
+Replace the =main()= function with (note the new =directory= variable
+threaded into =run_case= and the directory-labeled PASS line and failure
+header):
+
+#+begin_src python
+def main(argv: list[str]) -> int:
+    """Run all cases against the example in argv's directory.
+
+    Returns the process exit code.
+    """
+    try:
+        directory = parse_argv(argv)
+    except UsageError as e:
+        sys.stderr.write(f"{USAGE}error: {e}\n")
+        return 2
+
+    cases = build_cases()
+    for n in cases:
+        stdout, exit_code, stderr = run_case(directory, n)
+        failure = _check(stdout, exit_code, stderr, n)
+        if failure is not None:
+            sys.stdout.write(f"{directory}: FAIL\n")
+            _print_failure(n, stdout, exit_code, stderr, failure)
+            return 1
+
+    boundary_count = len(BOUNDARY_CASES)
+    sys.stdout.write(
+        f"{directory}: PASS  {len(cases)} cases  "
+        f"(boundary: {boundary_count}, sweep: 0..{SWEEP_MAX})\n"
+    )
+    return 0
+#+end_src
+
+- [ ] *Step 6: Verify test-all.py passes against each existing dir*
+
+Run: =python3 test-all.py python=
+Expected: =python: PASS  203 cases  (boundary: 15, sweep: 0..200)=
+
+Run the same for =bash=, =c=, and =go= and confirm each prints
+=<dir>: PASS  203 cases ...=:
+=python3 test-all.py bash=
+=python3 test-all.py c=
+=python3 test-all.py go=
+
+- [ ] *Step 7: Verify usage error handling*
+
+Run: =python3 test-all.py= (no args); expected stderr contains
+=usage: test-all.py <dir>= and exit code 2 (=echo $?= -> =2=).
+Run: =python3 test-all.py docs=; expected error =no Makefile in docs=,
+exit 2.
+
+- [ ] *Step 8: Commit*
+
+#+begin_src bash
+git add test-all.py
+git commit -m "Refactor harness.py into test-all.py driving make run"
+#+end_src
+
+----------
+
+* Task 6: Wire up the root Makefile
+
+*Files:*
+- Modify: =Makefile= (add =test=, extend =clean=)
+
+- [ ] *Step 1: Replace the root =Makefile= with*
+
+#+begin_src makefile
+.DEFAULT_GOAL := help
+
+help: ## Show this help message
+	@awk 'BEGIN {FS = ":.*?## "} /^[a-zA-Z_-]+:.*?## / {printf "  \033[36m%-12s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
+
+test: ## Run the franustring test suite for every language dir
+	@fail=0; \
+	for dir in $$(find . -mindepth 2 -name Makefile -exec dirname {} \; | sed 's|^\./||' | sort); do \
+		python3 test-all.py $$dir || fail=1; \
+	done; \
+	exit $$fail
+
+clean: ## Delete built binaries and Emacs backup/auto-save files
+	find . -type f \( -name '*~' -o -name '#*#' -o -name '.#*' -o -name '*.bak' \) -delete
+	-$(MAKE) -C c clean
+	-$(MAKE) -C go clean
+
+.PHONY: help test clean
+#+end_src
+
+- [ ] *Step 2: Verify discovery and full run*
+
+Run: =make test=
+Expected: four lines, one per language, each ending
+=PASS  203 cases  (boundary: 15, sweep: 0..200)=, e.g.:
+
+#+begin_example
+bash: PASS  203 cases  (boundary: 15, sweep: 0..200)
+c: PASS  203 cases  (boundary: 15, sweep: 0..200)
+go: PASS  203 cases  (boundary: 15, sweep: 0..200)
+python: PASS  203 cases  (boundary: 15, sweep: 0..200)
+#+end_example
+
+Confirm exit code 0: =make test; echo $?= -> =0=.
+
+- [ ] *Step 3: Verify clean removes binaries*
+
+Run: =make -s -C c run N=5 >/dev/null= and =make -s -C go run N=5 >/dev/null=
+to build both binaries, then =make clean=, then
+=test ! -e c/franustring && test ! -e go/franustring && echo clean= ->
+prints =clean=.
+
+- [ ] *Step 4: Commit*
+
+#+begin_src bash
+git add Makefile
+git commit -m "Add root make test that runs every language dir"
+#+end_src
+
+----------
+
+* Task 7: README consistency pass
+
+*Files:*
+- Modify: =README.org= (only if a path reference broke)
+
+- [ ] *Step 1: Check the README for stale paths*
+
+Run: =grep -n "franustring.py\|franustring.sh\|harness.py" README.org=
+If any line references the old root locations of the moved files or
+=harness.py=, update it to the new path (=python/franustring.py=,
+=bash/franustring.sh=, =test-all.py=). If there are no matches, skip to
+Step 3 — no change needed.
+
+- [ ] *Step 2: Commit any README change*
+
+#+begin_src bash
+git add README.org
+git commit -m "Update README paths after restructuring"
+#+end_src
+
+- [ ] *Step 3: Final full verification*
+
+Run: =make test=
+Expected: all four languages PASS, exit code 0.
