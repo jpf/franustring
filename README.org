@@ -34,6 +34,37 @@ parenthesis =)= then the next number in the sequence of =12345678=
 such that the numbers corrispond with the last digit of the string
 length.
 
+* Implementations
+
+Each language has its own directory with a =Makefile=:
+
+#+begin_example
+python/  bash/  c/  go/
+#+end_example
+
+Generate a franustring of a given length with =make run N=<length>=
+inside any of them:
+
+#+begin_src shell
+make -C python run N=16   # => 12345678(10)3456
+make -C go run N=32       # => 12345678(10)345678(20)345678(30)
+#+end_src
+
+To check every implementation against the spec, run =make test= from
+the repository root. It discovers each language directory and runs the
+=test-all.py= harness against it across a battery of lengths:
+
+#+begin_src shell
+make test
+#+end_src
+
+#+begin_example
+bash: PASS  203 cases  (boundary: 15, sweep: 0..200)
+c: PASS  203 cases  (boundary: 15, sweep: 0..200)
+go: PASS  203 cases  (boundary: 15, sweep: 0..200)
+python: PASS  203 cases  (boundary: 15, sweep: 0..200)
+#+end_example
+
 * Test data                                                        :noexport:
 
 This is the Python file that I used to come up with the format of a
