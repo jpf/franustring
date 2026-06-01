@@ -1,0 +1,97 @@
+#+TITLE: Per-language subdirectories with Makefiles
+#+AUTHOR: Joël Franušić
+#+DATE: 2026-05-31
+
+* Goal
+
+Reorganize the franustring example implementations so that each language
+lives in its own subdirectory with a Makefile, and the test harness
+delegates building and running of each example to that Makefile.
+
+* Directory layout
+
+One directory per language, each self-contained:
+
+#+begin_example
+python/   franustring.py   + Makefile
+bash/     franustring.sh   + Makefile
+c/        franustring.c    + Makefile
+go/       main.go, go.mod  + Makefile
+test-all.py                (renamed from harness.py)
+Makefile                   (root: test, help, clean)
+#+end_example
+
+Moves:
+- =franustring.py= -> =python/franustring.py=
+- =franustring.sh= -> =bash/franustring.sh=
+- =c/= and =go/= already exist; only add their Makefiles.
+
+=test.py= (the scratch "ruler" file) stays at the root; it is not a
+language example.
+
+* Per-language Makefile contract
+
+Every language directory honors one shared contract:
+
+#+begin_quote
+=make run N=<x>= prints exactly the franustring of length =x=, followed
+by a single trailing newline, to stdout.
+#+end_quote
+
+Each program already takes N as its first CLI argument.
+
+- =python/=: =run= -> =python3 franustring.py $(N)=
+- =bash/=:   =run= -> =bash franustring.sh $(N)=
+- =c/=:      =run= depends on building the =franustring= binary with
+  =gcc=, then runs =./franustring $(N)=; =clean= removes the binary.
+- =go/=:     =run= depends on =go build= producing a =franustring=
+  binary, then runs =./franustring $(N)=; =clean= removes the binary.
+
+For C and Go the binary is built once; make's timestamp check skips
+rebuilds, so the 203-case sweep runs the compiled binary each time
+rather than recompiling per case.
+
+Recipes should not pollute stdout. The harness invokes make with =-s=,
+which suppresses recipe echo; compilers emit diagnostics on stderr only,
+so on success stdout is exactly the program's output.
+
+* test-all.py (refactored harness.py)
+
+Keep =reference()=, =validate()=, and the boundary + 0..200 sweep
+battery unchanged. Changes:
+
+- Accepts a *directory* argument instead of =-- <command>=.
+- =run_case= invokes =make -s -C <dir> run N=<n>= and validates stdout.
+  The existing one-trailing-newline strip is retained.
+- Success line is labeled with the directory, e.g.
+  =python: PASS  203 cases  (boundary: 15, sweep: 0..200)=.
+- Failure output keeps the existing diff format, prefixed with the
+  directory for context.
+- Usage becomes =usage: test-all.py <dir>=; missing/invalid dir exits 2.
+
+* Root Makefile
+
+- =make test=: discover every immediate subdirectory containing a
+  =Makefile=, and run =python3 test-all.py <dir>= for each. Exit
+  non-zero if any language fails.
+- =help= and =clean= targets are kept (clean also recurses into the
+  language dirs to remove built binaries).
+
+* Flow
+
+#+begin_example
+make test
+  -> discover: python bash c go
+  -> for each dir: python3 test-all.py <dir>
+       -> for each N in battery: make -s -C <dir> run N=<n>
+            -> build if needed, run program, capture stdout
+       -> validate stdout against franustring spec
+  -> non-zero exit if any dir fails
+#+end_example
+
+* Out of scope
+
+- No change to the franustring algorithm or to any program's CLI.
+- No change to the validation logic or the set of test cases.
+- =test.py= and the README are left as-is (README path references may be
+  updated only if they break).
