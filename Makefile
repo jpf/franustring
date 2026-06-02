@@ -14,5 +14,6 @@ clean: ## Delete built binaries and Emacs backup/auto-save files
 	find . -type f \( -name '*~' -o -name '#*#' -o -name '.#*' -o -name '*.bak' \) -delete
 	-$(MAKE) -C c clean
 	-$(MAKE) -C go clean
+	-$(MAKE) -C java clean
 
 .PHONY: help test clean

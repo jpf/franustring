@@ -10,3 +10,4 @@
 # Build artifacts
 c/franustring
 go/franustring
+java/*.class

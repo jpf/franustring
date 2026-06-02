@@ -39,7 +39,7 @@ length.
 Each language has its own directory with a =Makefile=:
 
 #+begin_example
-python/  bash/  c/  go/
+python/  bash/  c/  go/  java/
 #+end_example
 
 Generate a franustring of a given length with =make run N=<length>=
@@ -62,6 +62,7 @@ make test
 bash: PASS  203 cases  (boundary: 15, sweep: 0..200)
 c: PASS  203 cases  (boundary: 15, sweep: 0..200)
 go: PASS  203 cases  (boundary: 15, sweep: 0..200)
+java: PASS  203 cases  (boundary: 15, sweep: 0..200)
 python: PASS  203 cases  (boundary: 15, sweep: 0..200)
 #+end_example
 
