@@ -7,8 +7,6 @@
 .\#*
 *.bak
 
-test.py
-
 # Build artifacts
 c/franustring
 go/franustring
